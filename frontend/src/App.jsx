@@ -6,7 +6,8 @@ import Login from './pages/Login';
 import DashboardLayout from './layouts/DashboardLayout';
 import Dashboard from './pages/Dashboard';
 import Facilities from './pages/Facilities';
-import Peminjaman from './pages/Peminjaman';
+import Reservasi from './pages/Reservasi';
+import Riwayat from './pages/Riwayat';
 import Pengajuan from './pages/Pengajuan';
 import Pengguna from './pages/Pengguna';
 import Profil from './pages/Profil';
@@ -35,7 +36,8 @@ function App() {
         >
           <Route index element={<Dashboard />} />
           
-          <Route path="peminjaman" element={<Peminjaman />} />
+          <Route path="reservasi" element={<Reservasi />} />
+          <Route path="riwayat" element={<Riwayat />} />
           <Route path="profil" element={<Profil />} />
           <Route path="fasilitas" element={<Facilities />} />
           <Route path="pengajuan" element={<Pengajuan />} />

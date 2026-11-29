@@ -2,7 +2,7 @@ import { useContext, useState } from 'react';
 import { AuthContext } from '../context/context';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Home, User, LayoutGrid, Users, LogOut, Menu, BookCheck, BookOpenCheck} from 'lucide-react';
+import { Home, User, LayoutGrid, Users, LogOut, Menu, BookCheck, BookOpenCheck, BookSearch} from 'lucide-react';
 
 export default function DashboardLayout() {
   const { user, logout } = useContext(AuthContext);
@@ -17,8 +17,9 @@ export default function DashboardLayout() {
 
   const allMenus = [
     { name: 'Beranda', path: '/dashboard', icon: Home, roles: ['Admin', 'Petugas', 'Mahasiswa', 'Dosen'] },
-    { name: 'Reservasi', path: '/dashboard/peminjaman', icon: BookCheck, roles: ['Mahasiswa', 'Dosen'] },
-    { name: 'Kelola Ruangan', path: '/dashboard/fasilitas', icon: LayoutGrid, roles: ['Admin'] },
+    { name: 'Reservasi', path: '/dashboard/reservasi', icon: BookCheck, roles: ['Mahasiswa', 'Dosen'] },
+    { name: 'Riwayat', path: '/dashboard/riwayat', icon: BookSearch, roles: ['Mahasiswa', 'Dosen'] },
+    { name: 'Kelola', path: '/dashboard/fasilitas', icon: LayoutGrid, roles: ['Admin'] },
     { name: 'Pengajuan', path: '/dashboard/pengajuan', icon: BookOpenCheck, roles: ['Petugas'] },
     { name: 'Profil', path: '/dashboard/profil', icon: User, roles: ['Admin', 'Petugas', 'Mahasiswa', 'Dosen'] },
     { name: 'Pengguna', path: '/dashboard/pengguna', icon: Users, roles: ['Admin'] },
@@ -39,7 +40,7 @@ export default function DashboardLayout() {
         className="bg-[#1E293B] flex flex-col h-full z-20 shadow-xl"
       >
         <div className="p-5 flex items-center gap-3 border-b border-slate-700/50 h-16">
-          <img src="/favicon.svg" alt="SIREVA" className="h-8 object-contain" onError={(e) => e.target.style.display = 'none'} />
+          <img src="/sireva-logo-sidebar.svg" alt="SIREVA" className="h-8 object-contain" onError={(e) => e.target.style.display = 'none'} />
           {isSidebarOpen && <h2 className="text-xl font-bold text-white tracking-wide">SIREVA</h2>}
         </div>
 
@@ -102,7 +103,6 @@ export default function DashboardLayout() {
 
         {/* CONTENT RENDERER (Outlet) */}
         <main className="flex-1 overflow-y-auto p-6 z-10 relative">
-          {/* Background pattern tipis (opsional, memberikan tekstur premium) */}
           <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-[0.03] pointer-events-none"></div>
           
           <AnimatePresence mode="wait">

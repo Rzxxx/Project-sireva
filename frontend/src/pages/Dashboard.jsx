@@ -65,7 +65,7 @@ export default function Dashboard() {
       <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }}>
         <h1 className="text-3xl font-extrabold text-[#1E293B] mb-2 tracking-tight">Dashboard Utama</h1>
         <p className="text-slate-500 mb-8 text-lg">
-          Selamat datang kembali, <span className="text-orange-500 font-bold">{user?.name}</span>.
+          Selamat Datang, <span className="text-orange-500 font-bold">{user?.name}</span>.
         </p>
       </motion.div>
       

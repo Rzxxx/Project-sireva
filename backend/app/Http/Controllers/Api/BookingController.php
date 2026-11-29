@@ -3,84 +3,104 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
 use App\Models\Booking;
+use App\Models\Facility;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class BookingController extends Controller
 {
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'facility_id' => 'required|exists:facilities,id',
+            'facility_id' => ['required', Rule::exists('facilities', 'id')->where('is_active', true)],
             'start_time' => 'required|date|after:now',
             'end_time' => 'required|date|after:start_time',
             'participants' => 'required|integer|min:1',
-            'purpose' => 'required|string',
+            'purpose' => 'required|string|max:1000',
+        ], [
+            'facility_id.exists' => 'Fasilitas tidak tersedia atau sedang dinonaktifkan.',
         ]);
 
-        try {
-            $booking = DB::transaction(function () use ($validated) {
-                
-                $isOverlap = Booking::where('facility_id', $validated['facility_id'])
-                    ->whereIn('status', ['pending', 'approved'])
-                    ->where(function ($query) use ($validated) {
-                        $query->where('start_time', '<', $validated['end_time'])
-                              ->where('end_time', '>', $validated['start_time']);
-                    })
-                    ->lockForUpdate()
-                    ->exists();
+        $start = Carbon::parse($validated['start_time'])
+            ->timezone(config('app.timezone'))->format('Y-m-d H:i:s');
+        $end = Carbon::parse($validated['end_time'])
+            ->timezone(config('app.timezone'))->format('Y-m-d H:i:s');
 
-                if ($isOverlap) {
-                    throw new \Exception('Slot waktu sudah terisi. Silakan pilih jam lain.');
-                }
+        // Argumen ke-2 = coba ulang sampai 3x bila terjadi deadlock.
+        $booking = DB::transaction(function () use ($validated, $start, $end) {
+            // Kunci baris fasilitas: pengecekan bentrok untuk fasilitas yang sama
+            // berjalan satu per satu, jadi dua request bersamaan tidak lolos bersama.
+            Facility::whereKey($validated['facility_id'])->lockForUpdate()->first();
 
-                return Booking::create([
-                    'user_id' => Auth::id(),
-                    'facility_id' => $validated['facility_id'],
-                    'start_time' => $validated['start_time'],
-                    'end_time' => $validated['end_time'],
-                    'participants' => $validated['participants'],
-                    'purpose' => $validated['purpose'],
-                    'status' => 'pending',
+            // Interval [start, end): booking yang berakhir tepat saat booking lain
+            // mulai tidak dianggap bentrok.
+            $isOverlap = Booking::where('facility_id', $validated['facility_id'])
+                ->whereIn('status', ['pending', 'approved'])
+                ->where('start_time', '<', $end)
+                ->where('end_time', '>', $start)
+                ->exists();
+
+            if ($isOverlap) {
+                throw ValidationException::withMessages([
+                    'start_time' => 'Slot waktu sudah terisi. Silakan pilih jam lain.',
                 ]);
+            }
 
-                $booking->logs()->create([
-                    'user_id' => Auth::id(),
-                    'action' => 'created',
-                    'old_status' => null,
-                    'new_status' => 'pending',
-                    'notes' => 'Pengajuan peminjaman dibuat',
-                ]);
+            $booking = Booking::create([
+                'user_id' => Auth::id(),
+                'facility_id' => $validated['facility_id'],
+                'start_time' => $start,
+                'end_time' => $end,
+                'participants' => $validated['participants'],
+                'purpose' => $validated['purpose'],
+                'status' => 'pending',
+            ]);
 
-                return $booking;
-            });
+            $booking->logs()->create([
+                'user_id' => Auth::id(),
+                'action' => 'created',
+                'old_status' => null,
+                'new_status' => 'pending',
+                'notes' => 'Pengajuan peminjaman dibuat',
+            ]);
 
-            return response()->json(['message' => 'Pengajuan peminjaman berhasil', 'data' => $booking], 201);
+            return $booking;
+        }, 3);
 
-        } catch (\Exception $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
-        }
+        return response()->json(['message' => 'Pengajuan peminjaman berhasil', 'data' => $booking], 201);
     }
 
     public function myBookings()
     {
-        $bookings = Booking::with(['facility', 'logs.user.roles'])
+        // logs.user dibatasi ke id & nama: pemroses booking (Petugas/Admin) tidak
+        // perlu membocorkan email, telepon, tanggal lahir, atau NIK ke pemohon.
+        $bookings = Booking::with([
+            'facility',
+            'logs.user:id,name',
+            'logs.user.roles:id,name',
+        ])
             ->where('user_id', Auth::id())
             ->orderBy('created_at', 'desc')
             ->get();
-            
+
         return response()->json($bookings);
     }
 
     public function pendingBookings()
     {
-        $bookings = Booking::with(['user', 'facility'])
+        $bookings = Booking::with([
+            'user:id,name,email,phone_number,identity_number',
+            'facility',
+        ])
             ->where('status', 'pending')
             ->orderBy('created_at', 'asc')
             ->get();
-            
+
         return response()->json($bookings);
     }
 
@@ -88,81 +108,110 @@ class BookingController extends Controller
     {
         $request->validate([
             'action' => 'required|in:approve,reject',
-            'rejection_reason' => 'required_if:action,reject|string|nullable',
-            'approval_message' => 'nullable|string'
+            'rejection_reason' => 'required_if:action,reject|string|nullable|max:1000',
+            'approval_message' => 'nullable|string|max:1000',
         ]);
 
-        $booking = Booking::findOrFail($id);
+        $isApprove = $request->action === 'approve';
 
-        if ($booking->status !== 'pending') {
-            return response()->json(['message' => 'Hanya pengajuan berstatus pending yang bisa diproses'], 422);
-        }
+        DB::transaction(function () use ($request, $id, $isApprove) {
+            // Dikunci agar dua petugas tidak memproses booking yang sama bersamaan.
+            $booking = Booking::lockForUpdate()->findOrFail($id);
 
-        $oldStatus = $booking->status;
+            if ($booking->status !== 'pending') {
+                throw ValidationException::withMessages([
+                    'status' => 'Hanya pengajuan berstatus pending yang bisa diproses',
+                ]);
+            }
 
-        if ($request->action === 'approve') {
-            $booking->update(['status' => 'approved']);
+            $newStatus = $isApprove ? 'approved' : 'rejected';
+
+            $booking->update($isApprove
+                ? ['status' => $newStatus]
+                : ['status' => $newStatus, 'rejection_reason' => $request->rejection_reason]
+            );
+
             $booking->logs()->create([
                 'user_id' => Auth::id(),
-                'action' => 'approved',
-                'old_status' => $oldStatus,
-                'new_status' => 'approved',
-                'notes' => $request->approval_message
+                'action' => $newStatus,
+                'old_status' => 'pending',
+                'new_status' => $newStatus,
+                'notes' => $isApprove ? $request->approval_message : $request->rejection_reason,
             ]);
-            return response()->json(['message' => 'Peminjaman berhasil disetujui']);
-        } else {
-            $booking->update([
-                'status' => 'rejected',
-                'rejection_reason' => $request->rejection_reason
-            ]);
-            $booking->logs()->create([
-                'user_id' => Auth::id(),
-                'action' => 'rejected',
-                'old_status' => $oldStatus,
-                'new_status' => 'rejected',
-                'notes' => $request->rejection_reason,
-            ]);
-            return response()->json(['message' => 'Peminjaman telah ditolak']);
-        }
+        });
+
+        return response()->json([
+            'message' => $isApprove ? 'Peminjaman berhasil disetujui' : 'Peminjaman telah ditolak',
+        ]);
     }
 
     public function cancel(Request $request, $id)
     {
-        $request->validate(['reason' => 'required|string']);
-        
-        $booking = Booking::findOrFail($id);
+        $request->validate(['reason' => 'required|string|max:1000']);
 
-        if (!in_array($booking->status, ['pending', 'approved'])) {
-            return response()->json(['message' => 'Peminjaman ini tidak dapat dibatalkan lagi.'], 422);
-        }
-
-        // Pastikan hanya pemilik yang bisa cancel (atau Admin)
-        /** @var \App\Models\User|null $user */
+        /** @var \App\Models\User $user */
         $user = Auth::user();
 
-        if ($booking->user_id !== Auth::id() && !$user?->hasRole('Admin')) {
-            return response()->json(['message' => 'Anda tidak berhak membatalkan peminjaman ini.'], 403);
-        }
+        DB::transaction(function () use ($request, $id, $user) {
+            $booking = Booking::lockForUpdate()->findOrFail($id);
 
-       try {
-            DB::transaction(function () use ($booking, $request) {
-                $oldStatus = $booking->status;
-                
-                $booking->update(['status' => 'cancelled']);
-                
-                $booking->logs()->create([
-                    'user_id' => Auth::id(),
-                    'action' => 'cancelled',
-                    'old_status' => $oldStatus,
-                    'new_status' => 'cancelled',
-                    'notes' => $request->reason
+            // Catatan: cabang Admin hanya berlaku jika rute /cancel dibuka untuk
+            // Admin; saat ini rutenya hanya role:Mahasiswa|Dosen.
+            if ((int) $booking->user_id !== (int) $user->id && ! $user->hasRole('Admin')) {
+                abort(403, 'Anda tidak berhak membatalkan peminjaman ini.');
+            }
+
+            if (! in_array($booking->status, ['pending', 'approved'])) {
+                throw ValidationException::withMessages([
+                    'status' => 'Peminjaman ini tidak dapat dibatalkan lagi.',
                 ]);
-            });
+            }
 
-            return response()->json(['message' => 'Peminjaman berhasil dibatalkan']);
+            $oldStatus = $booking->status;
+            $booking->update(['status' => 'cancelled']);
 
-        } catch (\Exception $e) {
-            return response()->json(['message' => 'Gagal membatalkan peminjaman: ' . $e->getMessage()], 500);
-        }
+            $booking->logs()->create([
+                'user_id' => $user->id,
+                'action' => 'cancelled',
+                'old_status' => $oldStatus,
+                'new_status' => 'cancelled',
+                'notes' => $request->reason,
+            ]);
+        });
+
+        return response()->json(['message' => 'Peminjaman berhasil dibatalkan']);
+    }
+
+    public function complete(Request $request, $id)
+    {
+        $request->validate([
+            'completion_message' => 'nullable|string|max:1000',
+        ]);
+
+        DB::transaction(function () use ($request, $id) {
+            $booking = Booking::lockForUpdate()->findOrFail($id);
+
+            if ((int) $booking->user_id !== (int) Auth::id()) {
+                abort(403, 'Anda tidak berhak menyelesaikan peminjaman ini.');
+            }
+
+            if ($booking->status !== 'approved') {
+                throw ValidationException::withMessages([
+                    'status' => 'Hanya peminjaman yang disetujui yang dapat diselesaikan.',
+                ]);
+            }
+
+            $booking->update(['status' => 'completed']);
+
+            $booking->logs()->create([
+                'user_id' => Auth::id(),
+                'action' => 'completed',
+                'old_status' => 'approved',
+                'new_status' => 'completed',
+                'notes' => $request->completion_message ?? 'Peminjaman diselesaikan oleh pengguna.',
+            ]);
+        });
+
+        return response()->json(['message' => 'Peminjaman berhasil diselesaikan']);
     }
 }

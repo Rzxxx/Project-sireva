@@ -3,11 +3,23 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
 use App\Models\Facility;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
 
 class FacilityController extends Controller
 {
+    // Aturan validasi dipakai bersama oleh store() dan update().
+    private function rules(): array
+    {
+        return [
+            'name' => 'required|string|max:255',
+            'type' => 'required|string|max:255',
+            'description' => 'nullable|string',
+            'is_active' => 'boolean',
+        ];
+    }
+
     public function index()
     {
         $facilities = Facility::orderBy('created_at', 'desc')->get();
@@ -16,21 +28,48 @@ class FacilityController extends Controller
 
     public function store(Request $request)
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'type' => 'required|string',
-            'description' => 'nullable|string',
-            'is_active' => 'boolean'
-        ]);
+        $validated = $request->validate($this->rules());
 
         $facility = Facility::create($validated);
-        return response()->json(['message' => 'Fasilitas berhasil ditambahkan', 'data' => $facility], 201);
+
+        return response()->json([
+            'message' => 'Fasilitas berhasil ditambahkan',
+            'data' => $facility,
+        ], 201);
+    }
+
+    public function update(Request $request, $id)
+    {
+        $facility = Facility::findOrFail($id);
+
+        $validated = $request->validate($this->rules());
+
+        $facility->update($validated);
+
+        return response()->json([
+            'message' => 'Fasilitas berhasil diperbarui',
+            'data' => $facility,
+        ], 200);
     }
 
     public function destroy($id)
     {
         $facility = Facility::findOrFail($id);
-        $facility->delete();
+
+        try {
+            $facility->delete();
+        } catch (QueryException $e) {
+            // SQLSTATE kelas 23 = pelanggaran constraint: fasilitas ini masih punya
+            // booking. Hanya terpicu setelah FK bookings.facility_id diubah ke
+            // restrictOnDelete (lihat migrasi restrict_facility_deletes).
+            if (str_starts_with((string) $e->getCode(), '23')) {
+                return response()->json([
+                    'message' => 'Fasilitas tidak dapat dihapus karena sudah memiliki riwayat reservasi. Nonaktifkan saja agar tidak bisa dipesan lagi.',
+                ], 409);
+            }
+            throw $e;
+        }
+
         return response()->json(['message' => 'Fasilitas berhasil dihapus']);
     }
 }

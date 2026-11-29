@@ -13,17 +13,20 @@ class AuthController extends Controller
         $request->validate([
             'email' => 'required|email',
             'password' => 'required',
+            'remember' => 'sometimes|boolean',
         ]);
 
-         if (!Auth::attempt($request->only('email', 'password'))) {
+        if (!Auth::attempt($request->only('email', 'password'))) {
             return response()->json(['message' => 'Email atau password salah'], 401);
         }
 
         /** @var \App\Models\User $user */
         $user = Auth::user();
-        $token = $user->createToken('auth_token')->plainTextToken;
 
-         return response()->json([
+        $expiresAt = now()->addDays($request->boolean('remember') ? 30 : 1);
+        $token = $user->createToken('auth_token', ['*'], $expiresAt)->plainTextToken;
+
+        return response()->json([
             'access_token' => $token,
             'token_type' => 'Bearer',
             'user' => [
@@ -33,11 +36,11 @@ class AuthController extends Controller
                 'birth_date' => $user->birth_date,
                 'phone_number' => $user->phone_number,
                 'identity_number' => $user->identity_number,
-                'roles' => $user->getRoleNames(), 
-            ]
+                'roles' => $user->getRoleNames(),
+            ],
         ]);
     }
-    
+
     public function logout(Request $request)
     {
         $request->user()->currentAccessToken()->delete();

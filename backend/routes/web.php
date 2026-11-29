@@ -29,16 +29,6 @@ Route::middleware('auth')->group(function () {
         return view('home', compact('rooms'));
     })->name('home');
 
-    Route::get('/rooms/{room}/book', [BookingController::class, 'create'])->name('bookings.create');
-    Route::post('/rooms/{room}/book', [BookingController::class, 'store'])->name('bookings.store');
-
-    Route::get('/peminjaman', [BookingController::class, 'index'])->name('bookings.index');
-    Route::delete('/peminjaman/{booking}', [BookingController::class, 'destroy'])->name('bookings.destroy');
-
-    Route::get('/profil', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::patch('/profil', [ProfileController::class, 'update'])->name('profile.update');
-    Route::put('/profil/password', [ProfileController::class, 'password'])->name('profile.password');
-
     Route::post('/logout', function (Request $request) {
         Auth::logout();
         $request->session()->invalidate();
@@ -50,15 +40,5 @@ Route::middleware('auth')->group(function () {
 
 // Khusus admin
 Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(function () {
-    Route::resource('rooms', RoomController::class)->except('show');
-    Route::patch('rooms/{room}/toggle', [RoomController::class, 'toggle'])->name('rooms.toggle');
-    Route::post('rooms/{room}/photo', [RoomController::class, 'photo'])->name('rooms.photo');
-
-    Route::get('bookings', [AdminBookingController::class, 'index'])->name('bookings.index');
-    Route::patch('bookings/{booking}/approve', [AdminBookingController::class, 'approve'])->name('bookings.approve');
-    Route::patch('bookings/{booking}/reject', [AdminBookingController::class, 'reject'])->name('bookings.reject');
-
-    Route::get('users', [UserController::class, 'index'])->name('users.index');
-    Route::patch('users/{user}/role', [UserController::class, 'role'])->name('users.role');
-    Route::delete('users/{user}', [UserController::class, 'destroy'])->name('users.destroy');
+    //
 });
