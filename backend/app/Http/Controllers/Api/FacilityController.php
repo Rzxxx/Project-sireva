@@ -4,12 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Facility;
+use App\Models\Booking;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 
 class FacilityController extends Controller
 {
-    // Aturan validasi dipakai bersama oleh store() dan update().
     private function rules(): array
     {
         return [
@@ -56,12 +56,15 @@ class FacilityController extends Controller
     {
         $facility = Facility::findOrFail($id);
 
+        if (Booking::where('facility_id', $facility->id)->exists()) {
+            return response()->json([
+                'message' => 'Fasilitas tidak dapat dihapus karena sudah memiliki riwayat reservasi. Nonaktifkan saja agar tidak bisa dipesan lagi.',
+            ], 409);
+        }
+
         try {
             $facility->delete();
         } catch (QueryException $e) {
-            // SQLSTATE kelas 23 = pelanggaran constraint: fasilitas ini masih punya
-            // booking. Hanya terpicu setelah FK bookings.facility_id diubah ke
-            // restrictOnDelete (lihat migrasi restrict_facility_deletes).
             if (str_starts_with((string) $e->getCode(), '23')) {
                 return response()->json([
                     'message' => 'Fasilitas tidak dapat dihapus karena sudah memiliki riwayat reservasi. Nonaktifkan saja agar tidak bisa dipesan lagi.',

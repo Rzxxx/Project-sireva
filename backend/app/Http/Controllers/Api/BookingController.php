@@ -20,10 +20,15 @@ class BookingController extends Controller
             'facility_id' => ['required', Rule::exists('facilities', 'id')->where('is_active', true)],
             'start_time' => 'required|date|after:now',
             'end_time' => 'required|date|after:start_time',
-            'participants' => 'required|integer|min:1',
+            'participants' => 'required|integer|min:10',
             'purpose' => 'required|string|max:1000',
         ], [
             'facility_id.exists' => 'Fasilitas tidak tersedia atau sedang dinonaktifkan.',
+            'facility_id.required'  => 'Fasilitas wajib dipilih.',
+            'start_time.after'      => 'Tanggal mulai peminjaman tidak boleh di masa lalu.',
+            'end_time.after'        => 'Jam selesai harus lebih akhir dari jam mulai.',
+            'participants.min'      => 'Jumlah peserta minimal 10 orang.',
+            'purpose.required'      => 'Alasan peminjaman wajib diisi.',
         ]);
 
         $start = Carbon::parse($validated['start_time'])
@@ -95,10 +100,27 @@ class BookingController extends Controller
     {
         $bookings = Booking::with([
             'user:id,name,email,phone_number,identity_number',
+            'user.roles:id,name',
             'facility',
         ])
             ->where('status', 'pending')
             ->orderBy('created_at', 'asc')
+            ->get();
+
+        return response()->json($bookings);
+    }
+
+    public function monitoringBookings()
+    {
+        $bookings = Booking::with([
+            'user:id,name,email,phone_number,identity_number',
+            'user.roles:id,name',
+            'facility',
+            'logs.user:id,name',
+            'logs.user.roles:id,name',
+        ])
+            ->whereIn('status', ['approved', 'completed', 'rejected', 'cancelled'])
+            ->orderBy('start_time', 'desc')
             ->get();
 
         return response()->json($bookings);
@@ -110,13 +132,15 @@ class BookingController extends Controller
             'action' => 'required|in:approve,reject',
             'rejection_reason' => 'required_if:action,reject|string|nullable|max:1000',
             'approval_message' => 'nullable|string|max:1000',
+        ], [
+            'rejection_reason.required_if' => 'Alasan penolakan wajib diisi.',
         ]);
 
         $isApprove = $request->action === 'approve';
 
         DB::transaction(function () use ($request, $id, $isApprove) {
             // Dikunci agar dua petugas tidak memproses booking yang sama bersamaan.
-            $booking = Booking::lockForUpdate()->findOrFail($id);
+            $booking = Booking::with('facility')->lockForUpdate()->findOrFail($id);
 
             if ($booking->status !== 'pending') {
                 throw ValidationException::withMessages([
@@ -124,11 +148,18 @@ class BookingController extends Controller
                 ]);
             }
 
+            if ($isApprove && ! $booking->facility?->is_active) {
+                throw ValidationException::withMessages([
+                    'status' => 'Fasilitas ini baru saja dinonaktifkan oleh Admin. Silakan tolak pengajuan dengan alasan yang sesuai.',
+                ]);
+            }
+
             $newStatus = $isApprove ? 'approved' : 'rejected';
 
-            $booking->update($isApprove
-                ? ['status' => $newStatus]
-                : ['status' => $newStatus, 'rejection_reason' => $request->rejection_reason]
+            $booking->update(
+                $isApprove
+                    ? ['status' => $newStatus]
+                    : ['status' => $newStatus, 'rejection_reason' => $request->rejection_reason]
             );
 
             $booking->logs()->create([
@@ -147,7 +178,11 @@ class BookingController extends Controller
 
     public function cancel(Request $request, $id)
     {
-        $request->validate(['reason' => 'required|string|max:1000']);
+        $request->validate([
+            'reason' => 'required|string|max:1000',
+        ], [
+            'reason.required' => 'Alasan pembatalan wajib diisi.',
+        ]);
 
         /** @var \App\Models\User $user */
         $user = Auth::user();
@@ -155,8 +190,6 @@ class BookingController extends Controller
         DB::transaction(function () use ($request, $id, $user) {
             $booking = Booking::lockForUpdate()->findOrFail($id);
 
-            // Catatan: cabang Admin hanya berlaku jika rute /cancel dibuka untuk
-            // Admin; saat ini rutenya hanya role:Mahasiswa|Dosen.
             if ((int) $booking->user_id !== (int) $user->id && ! $user->hasRole('Admin')) {
                 abort(403, 'Anda tidak berhak membatalkan peminjaman ini.');
             }
@@ -188,10 +221,16 @@ class BookingController extends Controller
             'completion_message' => 'nullable|string|max:1000',
         ]);
 
-        DB::transaction(function () use ($request, $id) {
+        /** @var \App\Models\User $user */
+        $user = Auth::user();
+
+        DB::transaction(function () use ($request, $id, $user) {
             $booking = Booking::lockForUpdate()->findOrFail($id);
 
-            if ((int) $booking->user_id !== (int) Auth::id()) {
+            $isOwner = (int) $booking->user_id === (int) $user->id;
+            $isStaff = $user->hasAnyRole(['Admin', 'Petugas']);
+
+            if (! $isOwner && ! $isStaff) {
                 abort(403, 'Anda tidak berhak menyelesaikan peminjaman ini.');
             }
 
@@ -201,14 +240,39 @@ class BookingController extends Controller
                 ]);
             }
 
+            // Pemilik diperbolehkan menyelesaikan setelah jadwal peminjaman dimulai.
+            if ($isOwner && Carbon::now()->lt($booking->start_time)) {
+                $jadwalMulai = Carbon::parse($booking->start_time)
+                    ->timezone(config('app.timezone'))
+                    ->format('d/m/Y \p\u\k\u\l H:i');
+
+                throw ValidationException::withMessages([
+                    'status' => "Peminjaman belum dapat diselesaikan sebelum jadwal dimulai ({$jadwalMulai}).",
+                ]);
+            }
+
+            // Diselesaikan oleh Admin atau Petugas dalam kondisi tertentu
+            if (! $isOwner && Carbon::now()->lt($booking->end_time)) {
+                throw ValidationException::withMessages([
+                    'status' => 'Peminjaman hanya dapat ditandai selesai oleh Admin/Petugas setelah jam peminjaman berakhir.',
+                ]);
+            }
+
             $booking->update(['status' => 'completed']);
 
+            $roleLabel = $user->roles->first()?->name ?? 'Petugas/Admin';
+            $defaultNote = $isOwner
+                ? 'Peminjaman diselesaikan oleh pengguna.'
+                : "Peminjaman ditandai selesai oleh {$roleLabel}.";
+
             $booking->logs()->create([
-                'user_id' => Auth::id(),
+                'user_id' => $user->id,
                 'action' => 'completed',
                 'old_status' => 'approved',
                 'new_status' => 'completed',
-                'notes' => $request->completion_message ?? 'Peminjaman diselesaikan oleh pengguna.',
+                'notes' => trim((string) $request->completion_message) !== ''
+                    ? $request->completion_message
+                    : $defaultNote,
             ]);
         });
 

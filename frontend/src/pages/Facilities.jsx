@@ -24,13 +24,15 @@ export default function Facilities() {
   });
   const [editingId, setEditingId] = useState(null);
   const [error, setError] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const { user } = useContext(AuthContext);
 
   const openAddModal = () => {
     setEditingId(null);
     setFormData({
       name: "",
-      type: "Ruang Kelas",
+      type: "Ruang Perkuliahan & Pembelajaran",
       description: "",
       is_active: true,
     });
@@ -44,14 +46,13 @@ export default function Facilities() {
       name: facility.name,
       type: facility.type,
       description: facility.description || "",
-      is_active: facility.is_active,
+      is_active: !!facility.is_active,
     });
     setError("");
     setIsModalOpen(true);
   };
 
-  const canManage =
-    user?.roles?.includes("Admin") || user?.roles?.includes("Petugas");
+  const canManage = user?.roles?.includes("Admin");
 
   const fetchFacilities = async () => {
     try {
@@ -98,18 +99,25 @@ export default function Facilities() {
     }
   };
 
-  const handleDelete = async (id) => {
-    if (window.confirm("Yakin ingin menghapus fasilitas ini?")) {
-      try {
-        await api.delete(`/facilities/${id}`);
-        setNotification({
-          type: "success",
-          text: "Fasilitas berhasil dihapus!",
-        });
-        fetchFacilities();
-      } catch {
-        alert("Gagal menghapus fasilitas");
-      }
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    try {
+      await api.delete(`/facilities/${deleteTarget.id}`);
+      setNotification({
+        type: "success",
+        text: "Fasilitas berhasil dihapus!",
+      });
+      setDeleteTarget(null);
+      fetchFacilities();
+    } catch (err) {
+      setNotification({
+        type: "error",
+        text: err.response?.data?.message || "Gagal menghapus fasilitas",
+      });
+      setDeleteTarget(null);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -137,318 +145,455 @@ export default function Facilities() {
   });
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 15 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="max-w-5xl"
-    >
-      {/* HEADER HALAMAN */}
-      <div className="flex flex-col xl:flex-row justify-between items-start xl:items-end mb-8 gap-4">
-        <div>
-          <h1 className="text-3xl font-extrabold text-[#1E293B] mb-2 tracking-tight">
-            Kelola Ruangan
-          </h1>
-          <p className="text-slate-500">
-            Atur daftar fasilitas yang dapat dipinjam.
-          </p>
-        </div>
-
-        <div className="flex flex-col sm:flex-row items-center gap-3 w-full xl:w-auto">
-          {/* INPUT PENCARIAN */}
-          <div className="relative w-full sm:w-64">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-              <Search size={18} className="text-slate-400" />
-            </div>
-            <input
-              type="text"
-              placeholder="Cari fasilitas..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 bg-white text-slate-700 border border-slate-200 rounded-xl focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none transition-all shadow-sm text-sm font-medium"
-            />
+    <>
+      <motion.div
+        initial={{ opacity: 0, y: 15 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="max-w-5xl"
+      >
+        {/* HEADER HALAMAN */}
+        <div className="flex flex-col xl:flex-row justify-between items-start xl:items-end mb-8 gap-4">
+          <div>
+            <h1 className="text-3xl font-extrabold text-[#1E293B] mb-2 tracking-tight">
+              Kelola Fasilitas
+            </h1>
+            <p className="text-slate-500">
+              Atur daftar fasilitas yang dapat dipinjam.
+            </p>
           </div>
 
-          {/* FILTER KATEGORI */}
-          <div className="relative w-full sm:w-56">
-            <select
-              value={filterCategory}
-              onChange={(e) => setFilterCategory(e.target.value)}
-              className="w-full bg-white text-slate-700 border border-slate-200 rounded-xl p-2.5 focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none cursor-pointer appearance-none shadow-sm text-sm font-medium"
-            >
-              <option value="Semua">Semua Kategori</option>
-              <option value="Ruang Perkuliahan & Pembelajaran">
-                Ruang Perkuliahan & Pembelajaran
-              </option>
-              <option value="Ruang Pertemuan & Rapat">
-                Ruang Pertemuan & Rapat
-              </option>
-              <option value="Ruang Acara & Serbaguna">
-                Ruang Acara & Serbaguna
-              </option>
-              <option value="Ruang Praktikum, Riset & Kreatif">
-                Ruang Praktikum, Riset & Kreatif
-              </option>
-              <option value="Ruang Kemahasiswaan, Olahraga & Kesenian">
-                Ruang Kemahasiswaan, Olahraga & Kesenian
-              </option>
-            </select>
-            {/* Custom Arrow untuk Select */}
-            <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-400">
-              <svg
-                className="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M19 9l-7 7-7-7"
-                ></path>
-              </svg>
-            </div>
-          </div>
-
-          {canManage && (
-            <motion.button
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={() => openAddModal(true)}
-              className="w-full sm:w-auto bg-orange-500 hover:bg-orange-400 text-white font-bold py-2.5 px-5 rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-orange-500/30 transition-all whitespace-nowrap text-sm">
-              <Plus size={18} /> Tambah Fasilitas
-            </motion.button>
-          )}
-        </div>
-      </div>
-
-      {/* Tabel Data - Tema Terang */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-slate-600">
-            <thead className="bg-slate-50 text-slate-500 text-sm border-b border-slate-200">
-              <tr>
-                <th className="px-6 py-4 font-bold">Nama Fasilitas</th>
-                <th className="px-6 py-4 font-bold">Kategori</th>
-                <th className="px-6 py-4 font-bold">Status</th>
-                {canManage && (
-                  <th className="px-6 py-4 font-bold text-right">Aksi</th>
-                )}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {isLoading ? (
-                <tr>
-                  <td
-                    colSpan="4"
-                    className="text-center py-10 text-slate-400 animate-pulse font-medium"
-                  >
-                    Memuat data...
-                  </td>
-                </tr>
-              ) : filteredFacilities.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan="4"
-                    className="text-center py-10 text-slate-400 font-medium"
-                  >
-                    Fasilitas tidak ditemukan...
-                  </td>
-                </tr>
-              ) : (
-                filteredFacilities.map((facility, index) => (
-                  <motion.tr
-                    key={facility.id}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: index * 0.05 }}
-                    className="hover:bg-slate-50/80 transition-colors group"
-                  >
-                    <td className="px-6 py-4 font-bold text-[#1E293B]">
-                      {facility.name}
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className="bg-slate-100 text-slate-600 py-1.5 px-3 rounded-full text-xs font-bold">
-                        {facility.type}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4">
-                      <span
-                        className={`text-xs font-bold px-2.5 py-1 rounded-md ${facility.is_active ? "bg-emerald-50 text-emerald-600" : "bg-rose-50 text-rose-600"}`}
-                      >
-                        {facility.is_active ? "Aktif" : "Nonaktif"}
-                      </span>
-                    </td>
-                    {canManage && (
-                      <td className="px-6 py-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <motion.button
-                            whileHover={{ scale: 1.1 }}
-                            whileTap={{ scale: 0.9 }}
-                            onClick={() => openEditModal(facility)}
-                            className="text-orange-500 hover:text-orange-600 p-2 bg-orange-50 hover:bg-orange-100 rounded-lg transition-colors"
-                            title="Edit Fasilitas"
-                          >
-                            <Pencil size={18} />
-                          </motion.button>
-
-                          <motion.button
-                            whileHover={{ scale: 1.1 }}
-                            whileTap={{ scale: 0.9 }}
-                            onClick={() => handleDelete(facility.id)}
-                            className="text-rose-500 hover:text-rose-600 p-2 bg-rose-50 hover:bg-rose-100 rounded-lg transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
-                          >
-                            <Trash2 size={18} />
-                          </motion.button>
-                        </div>
-                      </td>
-                    )}
-                  </motion.tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* NOTIFIKASI */}
-      <AnimatePresence>
-        {notification.text && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className={`mb-6 p-4 rounded-xl flex items-center gap-2 border font-medium ${
-              notification.type === "success"
-                ? "bg-emerald-50 text-emerald-600 border-emerald-100"
-                : "bg-rose-50 text-rose-600 border-rose-100"
-            }`}
-          >
-            {notification.type === "success" ? (
-              <CheckCircle2 size={20} />
-            ) : (
-              <AlertCircle size={20} />
-            )}
-            {notification.text}
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* MODAL TAMBAH FASILITAS - Tema Terang */}
-      <AnimatePresence>
-        {isModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-white w-full max-w-md rounded-2xl shadow-2xl p-6 relative overflow-hidden"
-            >
-              {/* Aksen garis atas Orange */}
-              <div className="absolute top-0 left-0 w-full h-1.5 bg-orange-500"></div>
-
-              <div className="flex justify-between items-center mb-6 mt-2">
-                <h2 className="text-xl font-extrabold text-[#1E293B]">
-                  Tambah Fasilitas
-                </h2>
-                <button
-                  onClick={() => setIsModalOpen(false)}
-                  className="text-slate-400 hover:text-slate-700 bg-slate-50 hover:bg-slate-100 p-1.5 rounded-lg transition-colors"
-                >
-                  <X size={20} />
-                </button>
+          <div className="flex flex-col sm:flex-row items-center gap-3 w-full xl:w-auto">
+            {/* INPUT PENCARIAN */}
+            <div className="relative w-full sm:w-64">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                <Search size={18} className="text-slate-400" />
               </div>
+              <input
+                type="text"
+                placeholder="Cari fasilitas..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-10 pr-4 py-2.5 bg-white text-slate-700 border border-slate-200 rounded-xl focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none transition-all shadow-sm text-sm font-medium"
+              />
+            </div>
 
-              {error && (
-                <motion.div
-                  initial={{ opacity: 0, x: -10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  className="bg-rose-50 text-rose-500 p-3 rounded-lg mb-5 text-sm flex gap-2 items-center border border-rose-100"
+            {/* FILTER KATEGORI */}
+            <div className="relative w-full sm:w-56">
+              <select
+                value={filterCategory}
+                onChange={(e) => setFilterCategory(e.target.value)}
+                className="w-full bg-white text-slate-700 border border-slate-200 rounded-xl p-2.5 focus:ring-2 focus:ring-orange-500 focus:border-orange-500 outline-none cursor-pointer appearance-none shadow-sm text-sm font-medium"
+              >
+                <option value="Semua">Semua Kategori</option>
+                <option value="Ruang Perkuliahan & Pembelajaran">
+                  Ruang Perkuliahan & Pembelajaran
+                </option>
+                <option value="Ruang Pertemuan & Rapat">
+                  Ruang Pertemuan & Rapat
+                </option>
+                <option value="Ruang Acara & Serbaguna">
+                  Ruang Acara & Serbaguna
+                </option>
+                <option value="Ruang Praktikum, Riset & Kreatif">
+                  Ruang Praktikum, Riset & Kreatif
+                </option>
+                <option value="Ruang Kemahasiswaan, Olahraga & Kesenian">
+                  Ruang Kemahasiswaan, Olahraga & Kesenian
+                </option>
+              </select>
+              {/* Custom Arrow untuk Select */}
+              <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-400">
+                <svg
+                  className="w-4 h-4"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
                 >
-                  <AlertCircle size={16} /> {error}
-                </motion.div>
-              )}
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    d="M19 9l-7 7-7-7"
+                  ></path>
+                </svg>
+              </div>
+            </div>
 
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <label className="block text-sm font-bold text-slate-700 mb-1">
-                    Nama Fasilitas
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.name}
-                    onChange={(e) =>
-                      setFormData({ ...formData, name: e.target.value })
-                    }
-                    className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl p-3 focus:ring-2 focus:ring-orange-500 focus:bg-white outline-none transition-all"
-                    placeholder="Contoh: Lab Komputer..."
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-bold text-slate-700 mb-1">
-                    Kategori
-                  </label>
-                  <select
-                    value={formData.type}
-                    onChange={(e) =>
-                      setFormData({ ...formData, type: e.target.value })
-                    }
-                    className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl p-3 focus:ring-2 focus:ring-orange-500 focus:bg-white outline-none transition-all cursor-pointer"
+            {canManage && (
+              <motion.button
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={() => openAddModal(true)}
+                className="w-full sm:w-auto bg-orange-500 hover:bg-orange-400 text-white font-bold py-2.5 px-5 rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-orange-500/30 transition-all whitespace-nowrap text-sm"
+              >
+                <Plus size={18} /> Tambah Fasilitas
+              </motion.button>
+            )}
+          </div>
+        </div>
+
+        {/* Tabel Data - Tema Terang */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full table-fixed min-w-[680px] text-left text-slate-600">
+              <thead className="bg-slate-50 text-slate-500 text-sm border-b border-slate-200">
+                <tr>
+                  <th className="w-[30%] px-6 py-4 font-bold">Nama Fasilitas</th>
+                  <th className="w-[38%] px-6 py-4 font-bold">Kategori Fasilitas</th>
+                  <th className="w-[16%] px-6 py-4 font-bold">Status</th>
+                  {canManage && (
+                    <th className="w-[16%] px-6 py-4 font-bold text-center">Tindakan</th>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {isLoading ? (
+                  <tr>
+                    <td
+                      colSpan="4"
+                      className="text-center py-10 text-slate-400 animate-pulse font-medium"
+                    >
+                      Memuat data...
+                    </td>
+                  </tr>
+                ) : filteredFacilities.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan="4"
+                      className="text-center py-10 text-slate-400 font-medium"
+                    >
+                      Fasilitas tidak ditemukan...
+                    </td>
+                  </tr>
+                ) : (
+                  filteredFacilities.map((facility, index) => (
+                    <motion.tr
+                      key={facility.id}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: index * 0.05 }}
+                      className="hover:bg-slate-50/80 transition-colors group"
+                    >
+                      <td className="px-6 py-4 font-bold text-[#1E293B]">
+                        {facility.name}
+                      </td>
+                      <td className="px-6 py-4">
+                        <span className="bg-slate-100 text-slate-600 py-1.5 px-3 rounded-full text-xs font-bold">
+                          {facility.type}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4">
+                        <span
+                          className={`text-xs font-bold px-2.5 py-1 rounded-md ${facility.is_active ? "bg-emerald-50 text-emerald-600" : "bg-rose-50 text-rose-600"}`}
+                        >
+                          {facility.is_active ? "Aktif" : "Nonaktif"}
+                        </span>
+                      </td>
+                      {canManage && (
+                        <td className="px-6 py-4 text-right">
+                          <div className="flex items-center justify-center gap-2">
+                            <motion.button
+                              whileHover={{ scale: 1.1 }}
+                              whileTap={{ scale: 0.9 }}
+                              onClick={() => openEditModal(facility)}
+                              className="text-orange-500 hover:text-orange-600 p-2 bg-orange-50 hover:bg-orange-100 rounded-lg transition-colors"
+                              title="Edit Fasilitas"
+                            >
+                              <Pencil size={18} />
+                            </motion.button>
+
+                            <motion.button
+                              whileHover={{ scale: 1.1 }}
+                              whileTap={{ scale: 0.9 }}
+                              onClick={() => setDeleteTarget(facility)}
+                              className="text-rose-500 hover:text-rose-600 p-2 bg-rose-50 hover:bg-rose-100 rounded-lg transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
+                              title="Hapus Fasilitas"
+                            >
+                              <Trash2 size={18} />
+                            </motion.button>
+                          </div>
+                        </td>
+                      )}
+                    </motion.tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* MODAL TAMBAH FASILITAS - Tema Terang */}
+        <AnimatePresence>
+          {isModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                className="bg-white w-full max-w-md rounded-2xl shadow-2xl p-6 relative overflow-hidden"
+              >
+                {/* Aksen garis atas Orange */}
+                <div className="absolute top-0 left-0 w-full h-1.5 bg-orange-500"></div>
+
+                <div className="flex justify-between items-center mb-6 mt-2">
+                  <h2 className="text-xl font-extrabold text-[#1E293B]">
+                    {editingId ? "Edit Fasilitas" : "Tambah Fasilitas"}
+                  </h2>
+                  <button
+                    onClick={() => setIsModalOpen(false)}
+                    className="text-slate-400 hover:text-slate-700 bg-slate-50 hover:bg-slate-100 p-1.5 rounded-lg transition-colors"
                   >
-                    <option value="Ruang Perkuliahan & Pembelajaran">
-                      Ruang Perkuliahan & Pembelajaran
-                    </option>
-                    <option value="Ruang Pertemuan & Rapat">
-                      Ruang Pertemuan & Rapat
-                    </option>
-                    <option value="Ruang Acara & Serbaguna">
-                      Ruang Acara & Serbaguna
-                    </option>
-                    <option value="Ruang Praktikum, Riset & Kreatif">
-                      Ruang Praktikum, Riset & Kreatif
-                    </option>
-                    <option value="Ruang Kemahasiswaan, Olahraga & Kesenian">
-                      Ruang Kemahasiswaan, Olahraga & Kesenian
-                    </option>
-                  </select>
+                    <X size={20} />
+                  </button>
                 </div>
-                <div>
-                  <label className="block text-sm font-bold text-slate-700 mb-1">
-                    Deskripsi (Opsional)
-                  </label>
-                  <textarea
-                    value={formData.description}
-                    onChange={(e) =>
-                      setFormData({ ...formData, description: e.target.value })
-                    }
-                    className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl p-3 focus:ring-2 focus:ring-orange-500 focus:bg-white outline-none transition-all"
-                    placeholder="Kapasitas 30 orang..."
-                    rows="2"
-                  ></textarea>
-                </div>
-                <div className="pt-4 flex justify-end gap-3">
+
+                {error && (
+                  <motion.div
+                    initial={{ opacity: 0, x: -10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    className="bg-rose-50 text-rose-500 p-3 rounded-lg mb-5 text-sm flex gap-2 items-center border border-rose-100"
+                  >
+                    <AlertCircle size={16} /> {error}
+                  </motion.div>
+                )}
+
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-bold text-slate-700 mb-1">
+                      Nama Fasilitas
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={formData.name}
+                      onChange={(e) =>
+                        setFormData({ ...formData, name: e.target.value })
+                      }
+                      className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl p-3 focus:ring-2 focus:ring-orange-500 focus:bg-white outline-none transition-all"
+                      placeholder="Contoh: Lab Komputer..."
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-bold text-slate-700 mb-1">
+                      Kategori
+                    </label>
+                    <select
+                      value={formData.type}
+                      onChange={(e) =>
+                        setFormData({ ...formData, type: e.target.value })
+                      }
+                      className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl p-3 focus:ring-2 focus:ring-orange-500 focus:bg-white outline-none transition-all cursor-pointer"
+                    >
+                      <option value="Ruang Perkuliahan & Pembelajaran">
+                        Ruang Perkuliahan & Pembelajaran
+                      </option>
+                      <option value="Ruang Pertemuan & Rapat">
+                        Ruang Pertemuan & Rapat
+                      </option>
+                      <option value="Ruang Acara & Serbaguna">
+                        Ruang Acara & Serbaguna
+                      </option>
+                      <option value="Ruang Praktikum, Riset & Kreatif">
+                        Ruang Praktikum, Riset & Kreatif
+                      </option>
+                      <option value="Ruang Kemahasiswaan, Olahraga & Kesenian">
+                        Ruang Kemahasiswaan, Olahraga & Kesenian
+                      </option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-bold text-slate-700 mb-1">
+                      Deskripsi (Opsional)
+                    </label>
+                    <textarea
+                      value={formData.description}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          description: e.target.value,
+                        })
+                      }
+                      className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl p-3 focus:ring-2 focus:ring-orange-500 focus:bg-white outline-none transition-all"
+                      placeholder="Kapasitas 30 orang..."
+                      rows="2"
+                    ></textarea>
+                  </div>
+                  {editingId && (
+                    <div className="flex items-center justify-between gap-4 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                      <div>
+                        <p
+                          id="status-label"
+                          className="text-sm font-bold text-slate-700"
+                        >
+                          Status Fasilitas
+                        </p>
+                        <p className="text-xs text-slate-500 font-medium">
+                          {formData.is_active
+                            ? "Aktif: dapat dipinjam & digunakan."
+                            : "Nonaktif: sedang tidak tersedia."}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={!!formData.is_active}
+                        aria-labelledby="status-label"
+                        onClick={() =>
+                          setFormData({
+                            ...formData,
+                            is_active: !formData.is_active,
+                          })
+                        }
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 ${
+                          formData.is_active ? "bg-emerald-500" : "bg-slate-300"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                            formData.is_active
+                              ? "translate-x-5"
+                              : "translate-x-0.5"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  )}
+                  <div className="pt-4 flex justify-end gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setIsModalOpen(false)}
+                      className="px-5 py-2.5 text-slate-500 font-bold hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors"
+                    >
+                      Batal
+                    </button>
+                    <motion.button
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.98 }}
+                      type="submit"
+                      className="bg-orange-500 hover:bg-orange-400 text-white font-bold px-6 py-2.5 rounded-xl shadow-lg shadow-orange-500/30 transition-colors"
+                    >
+                      {editingId ? "Simpan Perubahan" : "Simpan"}
+                    </motion.button>
+                  </div>
+                </form>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+        {/* MODAL KONFIRMASI HAPUS FASILITAS */}
+        <AnimatePresence>
+          {deleteTarget && (
+            <div
+              onClick={() => !isDeleting && setDeleteTarget(null)}
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm"
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95, y: 15 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 15 }}
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white w-full max-w-md rounded-2xl shadow-2xl p-6 relative"
+              >
+                {/* Header Modal */}
+                <div className="flex justify-between items-start gap-4 mb-2">
+                  <h2 className="text-xl font-extrabold text-[#1E293B]">
+                    Hapus fasilitas?
+                  </h2>
                   <button
                     type="button"
-                    onClick={() => setIsModalOpen(false)}
-                    className="px-5 py-2.5 text-slate-500 font-bold hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors"
+                    disabled={isDeleting}
+                    onClick={() => setDeleteTarget(null)}
+                    className="text-slate-500 hover:text-slate-700 bg-slate-100 hover:bg-slate-200 p-1.5 rounded-full transition-colors disabled:opacity-50"
+                    aria-label="Tutup modal"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                {/* Deskripsi Konfirmasi */}
+                <p className="text-sm text-slate-500 leading-relaxed mb-6">
+                  Tindakan ini akan menghapus{" "}
+                  <span className="font-semibold text-[#1E293B]">
+                    “{deleteTarget.name}”
+                  </span>{" "}
+                  secara permanen.
+                  <br />
+                  Tindakan ini tidak dapat dibatalkan.
+                </p>
+
+                {/* Tombol Aksi */}
+                <div className="flex justify-end gap-3">
+                  <button
+                    type="button"
+                    disabled={isDeleting}
+                    onClick={() => setDeleteTarget(null)}
+                    className="px-5 py-2.5 bg-white border border-slate-200 hover:bg-slate-50 text-[#1E293B] font-bold rounded-xl transition-colors text-sm disabled:opacity-50"
                   >
                     Batal
                   </button>
                   <motion.button
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
-                    type="submit"
-                    className="bg-orange-500 hover:bg-orange-400 text-white font-bold px-6 py-2.5 rounded-xl shadow-lg shadow-orange-500/30 transition-colors"
+                    type="button"
+                    disabled={isDeleting}
+                    onClick={confirmDelete}
+                    className="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl shadow-lg shadow-rose-500/25 transition-colors text-sm disabled:opacity-50"
                   >
-                    Simpan
+                    {isDeleting ? "Menghapus..." : "Hapus fasilitas"}
                   </motion.button>
                 </div>
-              </form>
-            </motion.div>
-          </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+      </motion.div>
+
+      {/* NOTIFIKASI FLOATING KANAN BAWAH */}
+      <AnimatePresence>
+        {notification.text && (
+          <motion.div
+            initial={{ opacity: 0, y: 20, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            transition={{ duration: 0.2 }}
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-6 right-6 z-50 flex items-center justify-between gap-4 min-w-[300px] sm:min-w-[340px] max-w-md px-4 py-3.5 rounded-xl bg-[#1E293B] text-white shadow-2xl shadow-slate-900/30 border border-slate-700/60"
+          >
+            <div className="flex items-center gap-3">
+              {notification.type === "success" ? (
+                <span className="w-5 h-5 rounded-full bg-emerald-500 flex items-center justify-center shrink-0">
+                  <CheckCircle2
+                    size={24}
+                    strokeWidth={2.2}
+                    className="fill-emerald-500 text-[#1E293B] shrink-0"
+                  />
+                </span>
+              ) : (
+                <span className="w-5 h-5 rounded-full bg-rose-500 flex items-center justify-center shrink-0">
+                  <AlertCircle
+                    size={22}
+                    strokeWidth={2.2}
+                    className="fill-rose-500 text-[#1E293B] shrink-0"
+                  />
+                </span>
+              )}
+              <span className="text-sm font-medium tracking-wide">
+                {notification.text}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setNotification({ type: "", text: "" })}
+              className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors shrink-0"
+              aria-label="Tutup notifikasi"
+            >
+              <X size={18} />
+            </button>
+          </motion.div>
         )}
       </AnimatePresence>
-    </motion.div>
+    </>
   );
 }

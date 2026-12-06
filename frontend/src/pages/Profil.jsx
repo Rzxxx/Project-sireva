@@ -1,8 +1,24 @@
-import { useState, useContext, useEffect, useId } from 'react';
-import { AuthContext } from '../context/context';
-import api from '../lib/axios';
-import { motion, AnimatePresence } from 'framer-motion';
-import { User,ShieldCheck,KeyRound,Phone,Hash, Mail, Lock, Eye, EyeOff, Check, Circle, } from 'lucide-react';
+import { useState, useContext, useEffect, useId } from "react";
+import { AuthContext } from "../context/context";
+import api from "../lib/axios";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  User,
+  ShieldUser,
+  KeyRound,
+  Phone,
+  IdCard,
+  CalendarDays,
+  Mail,
+  Lock,
+  Eye,
+  EyeOff,
+  Check,
+  Circle,
+  CheckCircle2,
+  AlertCircle,
+  X,
+} from "lucide-react";
 
 const EMPTY_MSG = { type: "", text: "" };
 
@@ -76,6 +92,8 @@ const today = new Date().toISOString().slice(0, 10);
 
 function getErrorMessage(err, fallback) {
   if (!err.response) return "Tidak dapat terhubung ke server. Coba lagi.";
+  if (err.response.status === 429)
+    return "Terlalu banyak percobaan. Coba lagi sebentar lagi.";
   const data = err.response.data;
 
   if (data?.errors) {
@@ -85,11 +103,16 @@ function getErrorMessage(err, fallback) {
   return data?.message || fallback;
 }
 
+const FLASH_DURATION = { success: 4000, error: 4000 };
+
 function useFlash() {
   const [msg, setMsg] = useState(EMPTY_MSG);
   useEffect(() => {
-    if (msg.type !== "success") return;
-    const timer = setTimeout(() => setMsg(EMPTY_MSG), 4000);
+    if (!msg.text) return;
+    const timer = setTimeout(
+      () => setMsg(EMPTY_MSG),
+      FLASH_DURATION[msg.type] ?? FLASH_DURATION.success,
+    );
     return () => clearTimeout(timer);
   }, [msg]);
   return [msg, setMsg];
@@ -139,7 +162,7 @@ function Field({
         )}
         <input
           id={id}
-          readOnly={readOnly}
+          disabled={readOnly}
           aria-invalid={error ? true : undefined}
           aria-describedby={note ? noteId : undefined}
           className={`w-full border rounded-xl p-3 outline-none transition-all font-medium focus:ring-2 focus:ring-slate-800 ${
@@ -192,22 +215,46 @@ function PasswordField(props) {
   );
 }
 
-function FlashMessage({ msg }) {
+function FlashMessage({ msg, onClose }) {
   return (
     <AnimatePresence>
       {msg.text && (
         <motion.div
+          initial={{ opacity: 0, y: 20, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 12, scale: 0.96 }}
+          transition={{ duration: 0.2 }}
           role={msg.type === "error" ? "alert" : "status"}
-          initial={{ opacity: 0, height: 0, marginBottom: 0 }}
-          animate={{ opacity: 1, height: "auto", marginBottom: 16 }}
-          exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-          className={`p-3 rounded-xl text-sm overflow-hidden font-medium border ${
-            msg.type === "success"
-              ? "bg-emerald-50 text-emerald-700 border-emerald-100"
-              : "bg-rose-50 text-rose-700 border-rose-100"
-          }`}
+          aria-live="polite"
+          className="fixed bottom-6 right-6 z-50 flex items-center justify-between gap-4 min-w-[300px] sm:min-w-[340px] max-w-md px-4 py-3.5 rounded-xl bg-[#1E293B] text-white shadow-2xl shadow-slate-900/30 border border-slate-700/60"
         >
-          {msg.text}
+          <div className="flex items-center gap-3">
+            {msg.type === "success" ? (
+              <CheckCircle2
+                size={24}
+                strokeWidth={2.2}
+                className="fill-emerald-500 text-[#1E293B] shrink-0"
+              />
+            ) : (
+              <AlertCircle
+                size={22}
+                strokeWidth={2.2}
+                className="fill-rose-500 text-[#1E293B] shrink-0"
+              />
+            )}
+            <span className="text-sm font-medium tracking-wide">
+              {msg.text}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors shrink-0"
+            aria-label="Tutup notifikasi"
+          >
+            <X size={18} />
+          </button>
         </motion.div>
       )}
     </AnimatePresence>
@@ -295,18 +342,17 @@ export default function Profil() {
 }
 
 function ProfilForm({ user, setUser }) {
-  // Info akun. Email & NIM read-only: hanya Administrator yang boleh mengubah.
+  // Info akun
   const [name, setName] = useState(user.name || "");
   const [birthDate, setBirthDate] = useState(user.birth_date || "");
   const [phoneNumber, setPhoneNumber] = useState(user.phone_number || "");
-  const [infoMsg, setInfoMsg] = useFlash();
+  const [notification, setNotification] = useFlash();
   const [isSavingInfo, setIsSavingInfo] = useState(false);
 
   // Password
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [passMsg, setPassMsg] = useFlash();
   const [isSavingPass, setIsSavingPass] = useState(false);
   const [shake, setShake] = useState(false);
 
@@ -333,28 +379,25 @@ function ProfilForm({ user, setUser }) {
   const handleUpdateInfo = async (e) => {
     e.preventDefault();
     if (isSavingInfo) return;
-    setInfoMsg(EMPTY_MSG);
+    setNotification(EMPTY_MSG);
     setIsSavingInfo(true);
     try {
-      // email & identity_number sengaja tidak dikirim (dikelola Admin).
-      // Backend tetap harus menolak/mengabaikan keduanya di endpoint ini.
       const res = await api.put("/profile", {
         name: name.trim(),
         birth_date: birthDate || null,
         phone_number: phoneNumber.trim() || null,
       });
       const saved = res.data.user;
-      // setUser dari AuthContext juga menyimpan ke storage yang sama dengan token.
       setUser(saved);
       setName(saved.name || "");
       setBirthDate(saved.birth_date || "");
       setPhoneNumber(saved.phone_number || "");
-      setInfoMsg({
+      setNotification({
         type: "success",
         text: "Informasi profil berhasil disimpan.",
       });
     } catch (err) {
-      setInfoMsg({
+      setNotification({
         type: "error",
         text: getErrorMessage(err, "Gagal menyimpan profil"),
       });
@@ -366,7 +409,7 @@ function ProfilForm({ user, setUser }) {
   const handleUpdatePassword = async (e) => {
     e.preventDefault();
     if (isSavingPass) return;
-    setPassMsg(EMPTY_MSG);
+    setNotification(EMPTY_MSG);
 
     if (newPassword !== confirmPassword) {
       setShake(true);
@@ -380,12 +423,12 @@ function ProfilForm({ user, setUser }) {
         new_password: newPassword,
         new_password_confirmation: confirmPassword,
       });
-      setPassMsg({ type: "success", text: "Password berhasil diubah." });
+      setNotification({ type: "success", text: "Password berhasil diubah." });
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
     } catch (err) {
-      setPassMsg({
+      setNotification({
         type: "error",
         text: getErrorMessage(err, "Gagal mengubah password"),
       });
@@ -395,221 +438,231 @@ function ProfilForm({ user, setUser }) {
   };
 
   return (
-    <motion.div
-      variants={container}
-      initial="hidden"
-      animate="show"
-      className="max-w-5xl"
-    >
-      <motion.div variants={rise} className="mb-8">
-        <h1 className="text-3xl font-extrabold text-slate-800 mb-2 tracking-tight">
-          Profil Saya
-        </h1>
-        <p className="text-slate-500">
-          Kelola informasi akun dan keamanan Anda.
-        </p>
-      </motion.div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* KARTU IDENTITAS (KIRI) */}
-        <motion.div
-          variants={rise}
-          className="bg-white rounded-2xl border border-slate-200 p-8 flex flex-col items-center justify-center text-center h-fit lg:sticky lg:top-6 shadow-sm"
-        >
-          <motion.div
-            key={user.name}
-            initial={{ scale: 0.85 }}
-            animate={{ scale: 1 }}
-            transition={{ type: "spring", stiffness: 300, damping: 15 }}
-            className="w-28 h-28 bg-orange-400 rounded-full flex items-center justify-center text-slate-800 text-5xl font-extrabold mb-5 shadow-lg shadow-orange-400/30"
-            aria-hidden="true"
-          >
-            {(user.name || "?").charAt(0).toUpperCase()}
-          </motion.div>
-          <h2 className="text-2xl font-extrabold text-slate-800 mb-1">
-            {user.name}
-          </h2>
-          <p className="text-slate-500 text-sm mb-4 font-medium break-all">
-            {user.email}
+    <>
+      <motion.div
+        variants={container}
+        initial="hidden"
+        animate="show"
+        className="max-w-5xl"
+      >
+        <motion.div variants={rise} className="mb-8">
+          <h1 className="text-3xl font-extrabold text-slate-800 mb-2 tracking-tight">
+            Profil Saya
+          </h1>
+          <p className="text-slate-500">
+            Kelola informasi akun dan keamanan Anda.
           </p>
-
-          <span
-            className={`px-5 py-2 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-2 shadow-sm ${roleStyle.badge}`}
-          >
-            <ShieldCheck
-              size={14}
-              className={roleStyle.icon}
-              aria-hidden="true"
-            />
-            {role}
-          </span>
-
-          {user.identity_number && (
-            <p className="mt-4 text-sm text-slate-600 font-medium">
-              {idLabel.short}{" "}
-              <span className="font-bold text-slate-800">
-                {user.identity_number}
-              </span>
-            </p>
-          )}
         </motion.div>
 
-        {/* FORM (KANAN) */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* FORM INFO */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* KARTU IDENTITAS (KIRI) */}
           <motion.div
             variants={rise}
-            className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm"
+            className="bg-white rounded-2xl border border-slate-200 p-8 flex flex-col items-center justify-center text-center h-fit lg:sticky lg:top-6 shadow-sm"
           >
-            <h3 className="text-lg font-extrabold text-slate-800 mb-5 flex items-center gap-2">
-              <User size={20} className="text-orange-500" aria-hidden="true" />{" "}
-              Informasi Akun
-            </h3>
+            <motion.div
+              key={user.name}
+              initial={{ scale: 0.85 }}
+              animate={{ scale: 1 }}
+              transition={{ type: "spring", stiffness: 300, damping: 15 }}
+              className="w-28 h-28 bg-orange-400 rounded-full flex items-center justify-center text-slate-800 text-5xl font-extrabold mb-5 shadow-lg shadow-orange-400/30"
+              aria-hidden="true"
+            >
+              {(user.name || "?").charAt(0).toUpperCase()}
+            </motion.div>
+            <h2 className="text-2xl font-extrabold text-slate-800 mb-1">
+              {user.name}
+            </h2>
+            <p className="text-slate-500 text-sm mb-4 font-medium break-all">
+              {user.email}
+            </p>
 
-            <form onSubmit={handleUpdateInfo} className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <span
+              className={`px-5 py-2 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-2 shadow-sm ${roleStyle.badge}`}
+            >
+              <ShieldUser
+                size={14}
+                className={roleStyle.icon}
+                aria-hidden="true"
+              />
+              {role}
+            </span>
+
+            {user.identity_number && (
+              <p className="mt-4 text-sm text-slate-600 font-medium">
+                {idLabel.short}{" "}
+                <span className="font-bold text-slate-800">
+                  {user.identity_number}
+                </span>
+              </p>
+            )}
+          </motion.div>
+
+          {/* FORM (KANAN) */}
+          <div className="lg:col-span-2 space-y-6">
+            {/* FORM INFO */}
+            <motion.div
+              variants={rise}
+              className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm"
+            >
+              <h3 className="text-lg font-extrabold text-slate-800 mb-5 flex items-center gap-2">
+                <User
+                  size={20}
+                  className="text-orange-500"
+                  aria-hidden="true"
+                />{" "}
+                Informasi Akun
+              </h3>
+
+              <form onSubmit={handleUpdateInfo} className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <Field
+                    label="Nama Lengkap"
+                    type="text"
+                    autoComplete="name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    required
+                  />
+                  <Field
+                    label="Alamat Email"
+                    icon={Mail}
+                    type="email"
+                    value={user.email || ""}
+                    readOnly
+                    hint="Hanya dapat diubah oleh Administrator."
+                  />
+                </div>
+
                 <Field
-                  label="Nama Lengkap"
+                  label={idLabel.long}
+                  icon={IdCard}
                   type="text"
-                  autoComplete="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                />
-                <Field
-                  label="Alamat Email"
-                  icon={Mail}
-                  type="email"
-                  value={user.email || ""}
+                  value={user.identity_number || ""}
+                  placeholder="Belum diisi"
                   readOnly
                   hint="Hanya dapat diubah oleh Administrator."
                 />
-              </div>
 
-              <Field
-                label={idLabel.long}
-                icon={Hash}
-                type="text"
-                value={user.identity_number || ""}
-                placeholder="Belum diisi"
-                readOnly
-                hint="Hanya dapat diubah oleh Administrator."
-              />
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <Field
+                    label="Nomor Telepon"
+                    icon={Phone}
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    value={phoneNumber}
+                    onChange={(e) => setPhoneNumber(e.target.value)}
+                    placeholder="08123456789"
+                  />
+                  <Field
+                    label="Tanggal Lahir"
+                    icon={CalendarDays}
+                    type="date"
+                    max={today}
+                    value={birthDate}
+                    onChange={(e) => setBirthDate(e.target.value)}
+                  />
+                </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <Field
-                  label="Nomor Telepon"
-                  icon={Phone}
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
-                  placeholder="08123456789"
-                />
-                <Field
-                  label="Tanggal Lahir"
-                  type="date"
-                  max={today}
-                  value={birthDate}
-                  onChange={(e) => setBirthDate(e.target.value)}
-                />
-              </div>
+                <div className="pt-2">
+                  <SubmitButton
+                    isLoading={isSavingInfo}
+                    disabled={!isDirty}
+                    loadingText="Menyimpan..."
+                    className="bg-orange-400 hover:bg-orange-300 disabled:bg-orange-200 text-slate-800 shadow-lg shadow-orange-400/30"
+                  >
+                    Simpan Perubahan
+                  </SubmitButton>
+                </div>
+              </form>
+            </motion.div>
 
-              <div className="pt-2">
-                <FlashMessage msg={infoMsg} />
-                <SubmitButton
-                  isLoading={isSavingInfo}
-                  disabled={!isDirty}
-                  loadingText="Menyimpan..."
-                  className="bg-orange-400 hover:bg-orange-300 disabled:bg-orange-200 text-slate-800 shadow-lg shadow-orange-400/30"
-                >
-                  Simpan Perubahan
-                </SubmitButton>
-              </div>
-            </form>
-          </motion.div>
+            {/* FORM PASSWORD */}
+            <motion.div
+              variants={rise}
+              className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm"
+            >
+              <h3 className="text-lg font-extrabold text-slate-800 mb-5 flex items-center gap-2">
+                <KeyRound
+                  size={20}
+                  className="text-slate-800"
+                  aria-hidden="true"
+                />{" "}
+                Ubah Password
+              </h3>
 
-          {/* FORM PASSWORD */}
-          <motion.div
-            variants={rise}
-            className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm"
-          >
-            <h3 className="text-lg font-extrabold text-slate-800 mb-5 flex items-center gap-2">
-              <KeyRound
-                size={20}
-                className="text-slate-800"
-                aria-hidden="true"
-              />{" "}
-              Ubah Password
-            </h3>
-
-            <form onSubmit={handleUpdatePassword} className="space-y-4">
-              <PasswordField
-                label="Password Saat Ini"
-                autoComplete="current-password"
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                required
-              />
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <form onSubmit={handleUpdatePassword} className="space-y-4">
                 <PasswordField
-                  label="Password Baru"
-                  autoComplete="new-password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  error={
-                    sameAsCurrent
-                      ? "Password baru tidak boleh sama dengan password saat ini."
-                      : undefined
-                  }
+                  label="Password Saat Ini"
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
                   required
                 />
-                <motion.div
-                  animate={shake ? { x: [0, -6, 6, -4, 4, 0] } : { x: 0 }}
-                  transition={{ duration: 0.35 }}
-                  onAnimationComplete={() => setShake(false)}
-                >
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <PasswordField
-                    label="Konfirmasi Password Baru"
+                    label="Password Baru"
                     autoComplete="new-password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
                     error={
-                      showMismatch
-                        ? "Konfirmasi password tidak cocok."
+                      sameAsCurrent
+                        ? "Password baru tidak boleh sama dengan password saat ini."
                         : undefined
                     }
                     required
                   />
-                </motion.div>
-              </div>
+                  <motion.div
+                    animate={shake ? { x: [0, -6, 6, -4, 4, 0] } : { x: 0 }}
+                    transition={{ duration: 0.35 }}
+                    onAnimationComplete={() => setShake(false)}
+                  >
+                    <PasswordField
+                      label="Konfirmasi Password Baru"
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      error={
+                        showMismatch
+                          ? "Konfirmasi password tidak cocok."
+                          : undefined
+                      }
+                      required
+                    />
+                  </motion.div>
+                </div>
 
-              <ul
-                aria-label="Persyaratan password"
-                className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5"
-              >
-                {ruleResults.map((r) => (
-                  <RuleItem key={r.id} ok={r.ok} label={r.label} />
-                ))}
-              </ul>
-
-              <div className="pt-2">
-                <FlashMessage msg={passMsg} />
-                <SubmitButton
-                  isLoading={isSavingPass}
-                  disabled={!canSubmitPassword}
-                  loadingText="Menyimpan..."
-                  className="bg-slate-800 hover:bg-slate-700 disabled:bg-slate-300 text-white shadow-lg"
+                <ul
+                  aria-label="Persyaratan password"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5"
                 >
-                  Ubah Password
-                </SubmitButton>
-              </div>
-            </form>
-          </motion.div>
+                  {ruleResults.map((r) => (
+                    <RuleItem key={r.id} ok={r.ok} label={r.label} />
+                  ))}
+                </ul>
+
+                <div className="pt-2">
+                  <SubmitButton
+                    isLoading={isSavingPass}
+                    disabled={!canSubmitPassword}
+                    loadingText="Menyimpan..."
+                    className="bg-slate-800 hover:bg-slate-700 disabled:bg-slate-300 text-white shadow-lg"
+                  >
+                    Ubah Password
+                  </SubmitButton>
+                </div>
+              </form>
+            </motion.div>
+          </div>
         </div>
-      </div>
-    </motion.div>
+      </motion.div>
+
+      <FlashMessage
+        msg={notification}
+        onClose={() => setNotification(EMPTY_MSG)}
+      />
+    </>
   );
 }

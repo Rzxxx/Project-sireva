@@ -1,7 +1,7 @@
-import { useState, useContext } from "react";
+import { useState, useContext, useEffect } from "react";
 import { AuthContext } from "../context/context";
 import { useNavigate } from "react-router-dom";
-import { motion, MotionConfig } from "framer-motion";
+import { motion, MotionConfig, AnimatePresence } from "framer-motion";
 import { Mail, Lock, Eye, EyeOff, AlertCircle } from "lucide-react";
 import studentIcon from "../assets/student-icon.avif";
 
@@ -19,13 +19,18 @@ export default function Login() {
   const { login } = useContext(AuthContext);
   const navigate = useNavigate();
 
+  useEffect(() => {
+    if (!error) return;
+    const timer = setTimeout(() => setError(""), 4000);
+    return () => clearTimeout(timer);
+  }, [error]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
     setIsLoading(true);
 
     try {
-      // Argumen ke-3 (remember) harus ditangani di AuthContext/backend.
       const result = await login(email, password, remember);
       if (result.success) {
         navigate("/dashboard", { replace: true });
@@ -77,11 +82,7 @@ export default function Login() {
             </div>
 
             <div className="relative z-10 flex items-center gap-3">
-              <img
-                src="/sireva-logo-light.svg"
-                alt=""
-                className="w-11 h-11"
-              />
+              <img src="/sireva-logo-light.svg" alt="" className="w-11 h-11" />
               <span className="text-white font-bold text-2xl tracking-wide">
                 SIREVA
               </span>
@@ -95,8 +96,8 @@ export default function Login() {
               </h2>
               <div className="bg-orange-50/10 p-4 rounded-xl border-l-4 border-orange-400">
                 <p className="text-orange-50 text-lg font-bold leading-relaxed">
-                  Cek ketersediaan, pilih slot waktu, dan pantau status
-                  persetujuan reservasi Anda.
+                  Reservasi fasilitas kampus secara real-time dalam satu sistem
+                  terpadu.
                 </p>
               </div>
             </div>
@@ -136,16 +137,25 @@ export default function Login() {
               </p>
             </div>
 
-            {error && (
-              <motion.div
-                role="alert"
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                className="bg-rose-50 text-rose-700 p-3 rounded-lg mb-6 text-sm flex items-center gap-2 border border-rose-100"
-              >
-                <AlertCircle size={16} aria-hidden="true" /> {error}
-              </motion.div>
-            )}
+            <AnimatePresence>
+              {error && (
+                <motion.div
+                  role="alert"
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.2 }}
+                  className="bg-rose-50 text-rose-700 p-3.5 rounded-xl mb-6 text-sm font-medium flex items-center gap-2.5 border border-rose-200/80"
+                >
+                  <AlertCircle
+                    size={18}
+                    className="text-rose-600 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>{error}</span>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             <motion.form
               onSubmit={handleSubmit}
@@ -174,9 +184,12 @@ export default function Login() {
                     type="email"
                     autoComplete="username"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      if (error) setError("");
+                      setEmail(e.target.value);
+                    }}
                     className={`${inputBase} pr-4`}
-                    placeholder="nama@sireva.ac.id"
+                    placeholder="user@sireva.ac.id"
                     required
                   />
                 </div>
@@ -202,7 +215,10 @@ export default function Login() {
                     type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      if (error) setError("");
+                      setPassword(e.target.value);
+                    }}
                     className={`${inputBase} pr-12`}
                     placeholder="Masukkan password Anda"
                     required

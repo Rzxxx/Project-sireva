@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Models\Booking;
+use App\Models\BookingLog;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -27,10 +29,11 @@ class UserController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email',
-            // Sama dengan aturan di ProfileController@updatePassword
             'password' => ['required', 'string', Password::min(8)->mixedCase()->numbers()->symbols()],
             'role' => ['required', 'string', Rule::in(self::ROLES)],
             'identity_number' => 'nullable|string|max:50|unique:users,identity_number',
+            'phone_number' => 'nullable|string|max:20',
+            'birth_date' => 'nullable|before:today',
         ]);
 
         // Transaksi: kalau assignRole gagal, user tidak tertinggal tanpa role.
@@ -39,8 +42,9 @@ class UserController extends Controller
                 'name' => $validated['name'],
                 'email' => $validated['email'],
                 'password' => Hash::make($validated['password']),
-                // 'nullable' tidak menambah key yang tidak dikirim ke $validated
                 'identity_number' => $validated['identity_number'] ?? null,
+                'phone_number' => $validated['phone_number'] ?? null,
+                'birth_date' => $validated['birth_date'] ?? null,
             ]);
 
             $user->assignRole($validated['role']);
@@ -54,7 +58,7 @@ class UserController extends Controller
         ], 201);
     }
 
-    // Satu-satunya jalur mengubah nama, email, dan NIM/NIP/NIK pengguna.
+    // Satu-satunya jalur mengubah identitas krusial
     public function update(Request $request, $id)
     {
         $user = User::findOrFail($id);
@@ -63,9 +67,13 @@ class UserController extends Controller
             'name' => 'required|string|max:255',
             'email' => ['required', 'email', Rule::unique('users', 'email')->ignore($user->id)],
             'identity_number' => [
-                'nullable', 'string', 'max:50',
+                'nullable',
+                'string',
+                'max:50',
                 Rule::unique('users', 'identity_number')->ignore($user->id),
             ],
+            'phone_number' => 'nullable|string|max:20',
+            'birth_date' => 'nullable|before:today',
         ]);
 
         $user->update($validated);
@@ -101,11 +109,18 @@ class UserController extends Controller
             return response()->json(['message' => 'Anda tidak bisa menghapus akun Anda sendiri'], 403);
         }
 
+        if (
+            Booking::where('user_id', $user->id)->exists()
+            || BookingLog::where('user_id', $user->id)->exists()
+        ) {
+            return response()->json([
+                'message' => 'Pengguna tidak dapat dihapus karena masih memiliki riwayat reservasi.',
+            ], 409);
+        }
+
         try {
             $user->delete();
         } catch (QueryException $e) {
-            // SQLSTATE kelas 23 = pelanggaran constraint (mis. masih punya riwayat
-            // booking). Hanya terpicu setelah FK diubah ke restrictOnDelete.
             if (str_starts_with((string) $e->getCode(), '23')) {
                 return response()->json([
                     'message' => 'Pengguna tidak dapat dihapus karena masih memiliki data terkait, misalnya riwayat reservasi.',
@@ -114,7 +129,6 @@ class UserController extends Controller
             throw $e;
         }
 
-        // Token tidak punya foreign key; cabut manual agar tidak yatim.
         $user->tokens()->delete();
 
         return response()->json(['message' => 'Pengguna berhasil dihapus']);

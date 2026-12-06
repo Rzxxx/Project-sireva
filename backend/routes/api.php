@@ -9,7 +9,7 @@ use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\ProfileController;
 
 // Rute Login untuk Publik
-Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
 
 // Rute Umum untuk semua Role
 Route::middleware('auth:sanctum')->group(function () {
@@ -20,6 +20,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->middleware('throttle:5,1');
 
     Route::get('/facilities', [FacilityController::class, 'index']);
+
+    Route::put('/bookings/{id}/complete', [BookingController::class, 'complete']);
 });
 
  // Fitur Peminjaman (Hanya Mahasiswa & Dosen)
@@ -27,7 +29,11 @@ Route::middleware(['auth:sanctum', 'role:Mahasiswa|Dosen'])->group(function () {
     Route::post('/bookings', [BookingController::class, 'store']);
     Route::get('/my-bookings', [BookingController::class, 'myBookings']);
     Route::put('/bookings/{id}/cancel', [BookingController::class, 'cancel']);
-    Route::put('/bookings/{id}/complete', [BookingController::class, 'complete']);
+});
+
+// Rute Monitoring (Hanya Admin & Petugas)
+Route::middleware(['auth:sanctum', 'role:Admin|Petugas'])->group(function () {
+    Route::get('/bookings/monitoring', [BookingController::class, 'monitoringBookings']);
 });
 
 // Rute Admin
@@ -39,6 +45,7 @@ Route::middleware(['auth:sanctum', 'role:Admin'])->group(function () {
     Route::get('/users', [UserController::class, 'index']);
     Route::put('/users/{id}', [UserController::class, 'update']);
     Route::post('/users', [UserController::class, 'store']);
+    Route::put('/users/{id}/role', [UserController::class, 'updateRole']);
     Route::delete('/users/{id}', [UserController::class, 'destroy']);
 });
 

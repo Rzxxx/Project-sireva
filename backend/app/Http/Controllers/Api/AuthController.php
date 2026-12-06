@@ -17,7 +17,7 @@ class AuthController extends Controller
         ]);
 
         if (!Auth::attempt($request->only('email', 'password'))) {
-            return response()->json(['message' => 'Email atau password salah'], 401);
+            return response()->json(['message' => 'Email atau password Anda salah.'], 401);
         }
 
         /** @var \App\Models\User $user */
