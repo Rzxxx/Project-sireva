@@ -13,12 +13,26 @@ class Facility extends Model
         'name',
         'type',
         'description',
+        'image',
         'is_active',
+    ];
+
+    protected $appends = [
+        'image_url',
     ];
 
     protected function casts(): array
     {
         return ['is_active' => 'boolean'];
+    }
+
+    public function getImageUrlAttribute(): ?string
+    {
+        if (! $this->image) {
+            return null;
+        }
+
+        return url('/api/media/' . ltrim($this->image, '/'));
     }
 
     public function bookings()

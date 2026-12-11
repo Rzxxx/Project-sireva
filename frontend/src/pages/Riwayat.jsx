@@ -49,6 +49,7 @@ export default function Riwayat() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [notification, setNotification] = useState({ type: "", text: "" });
+  const [errorText, setErrorText] = useState("");
 
   useEffect(() => {
     if (!notification.text) return;
@@ -61,14 +62,26 @@ export default function Riwayat() {
 
   const fetchData = async () => {
     try {
+      setIsLoading(true);
+      setErrorText("");
+
       const bookRes = await api.get("/my-bookings");
       setMyBookings(bookRes.data);
     } catch (err) {
       console.error(err);
+      setErrorText(
+        err.response?.data?.message || "Gagal memuat data riwayat booking.",
+      );
     } finally {
       setIsLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!errorText) return;
+    const timer = setTimeout(() => setErrorText(""), 4000);
+    return () => clearTimeout(timer);
+  }, [errorText]);
 
   useEffect(() => {
     const loadData = async () => {
@@ -962,6 +975,40 @@ export default function Riwayat() {
             <button
               type="button"
               onClick={() => setNotification({ type: "", text: "" })}
+              className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors shrink-0"
+              aria-label="Tutup notifikasi"
+            >
+              <X size={18} />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* TOAST ERROR */}
+      <AnimatePresence>
+        {errorText && (
+          <motion.div
+            initial={{ opacity: 0, y: 20, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            transition={{ duration: 0.2 }}
+            role="alert"
+            aria-live="polite"
+            className="fixed bottom-6 right-6 z-50 flex items-center justify-between gap-4 min-w-[300px] max-w-md px-4 py-3.5 rounded-xl bg-[#1E293B] text-white shadow-2xl shadow-slate-900/30 border border-slate-700/60"
+          >
+            <div className="flex items-center gap-3">
+              <AlertCircle
+                size={22}
+                strokeWidth={2.2}
+                className="fill-rose-500 text-[#1E293B] shrink-0"
+              />
+              <span className="text-sm font-medium tracking-wide">
+                {errorText}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setErrorText("")}
               className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors shrink-0"
               aria-label="Tutup notifikasi"
             >

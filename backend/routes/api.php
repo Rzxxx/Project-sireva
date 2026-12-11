@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\FacilityController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\ProfileController;
+use Illuminate\Support\Facades\Storage;
 
 // Rute Login untuk Publik
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
@@ -54,3 +55,11 @@ Route::middleware(['auth:sanctum', 'role:Petugas'])->group(function () {
     Route::get('/bookings/pending', [BookingController::class, 'pendingBookings']);
     Route::put('/bookings/{id}/process', [BookingController::class, 'processBooking']);
 });
+
+Route::get('/media/{path}', function (string $path) {
+    if (! Storage::disk('public')->exists($path)) {
+        abort(404);
+    }
+
+    return response()->file(Storage::disk('public')->path($path));
+})->where('path', '.*');

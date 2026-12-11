@@ -1,4 +1,4 @@
-import { useState, useEffect, useContext } from "react";
+import { useState, useEffect, useContext, useRef } from "react";
 import { AuthContext } from "../context/context";
 import api from "../lib/axios";
 import { motion, AnimatePresence } from "framer-motion";
@@ -10,25 +10,67 @@ import {
   Pencil,
   CheckCircle2,
   Search,
+  ImagePlus,
+  Image as ImageIcon,
 } from "lucide-react";
+
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const MAX_IMAGE_SIZE = 2 * 1024 * 1024;
+
+function getErrorMessage(err, fallback) {
+  if (!err.response) return "Tidak dapat terhubung ke server. Coba lagi.";
+  const data = err.response.data;
+
+  if (data?.errors) {
+    const all = Object.values(data.errors).flat();
+    if (all.length) return all.join(" ");
+  }
+  return data?.message || fallback;
+}
 
 export default function Facilities() {
   const [facilities, setFacilities] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [formData, setFormData] = useState({
     name: "",
     type: "Ruang Perkuliahan & Pembelajaran",
     description: "",
+    is_active: true,
   });
+
+  // State khusus foto fasilitas
+  const [imageFile, setImageFile] = useState(null);
+  const [imagePreview, setImagePreview] = useState(null);
+  const [removeImage, setRemoveImage] = useState(false);
+  const fileInputRef = useRef(null);
+
   const [editingId, setEditingId] = useState(null);
   const [error, setError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const { user } = useContext(AuthContext);
 
+  const revokeBlobUrl = (url) => {
+    if (url && url.startsWith("blob:")) {
+      URL.revokeObjectURL(url);
+    }
+  };
+
+  const closeModal = () => {
+    if (isSubmitting) return;
+    revokeBlobUrl(imagePreview);
+    setImageFile(null);
+    setImagePreview(null);
+    setRemoveImage(false);
+    setError("");
+    setIsModalOpen(false);
+  };
+
   const openAddModal = () => {
+    revokeBlobUrl(imagePreview);
     setEditingId(null);
     setFormData({
       name: "",
@@ -36,11 +78,15 @@ export default function Facilities() {
       description: "",
       is_active: true,
     });
+    setImageFile(null);
+    setImagePreview(null);
+    setRemoveImage(false);
     setError("");
     setIsModalOpen(true);
   };
 
   const openEditModal = (facility) => {
+    revokeBlobUrl(imagePreview);
     setEditingId(facility.id);
     setFormData({
       name: facility.name,
@@ -48,8 +94,42 @@ export default function Facilities() {
       description: facility.description || "",
       is_active: !!facility.is_active,
     });
+    setImageFile(null);
+    setImagePreview(facility.image_url || null);
+    setRemoveImage(false);
     setError("");
     setIsModalOpen(true);
+  };
+
+  const handleImageChange = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      setError("Format foto harus berupa JPG, PNG, atau WEBP.");
+      return;
+    }
+
+    if (file.size > MAX_IMAGE_SIZE) {
+      setError("Ukuran foto maksimal 2 MB.");
+      return;
+    }
+
+    setError("");
+    revokeBlobUrl(imagePreview);
+    setImageFile(file);
+    setImagePreview(URL.createObjectURL(file));
+    setRemoveImage(false);
+  };
+
+  const handleRemoveImage = () => {
+    revokeBlobUrl(imagePreview);
+    setImageFile(null);
+    setImagePreview(null);
+    if (editingId) {
+      setRemoveImage(true);
+    }
   };
 
   const canManage = user?.roles?.includes("Admin");
@@ -66,36 +146,64 @@ export default function Facilities() {
   };
 
   useEffect(() => {
-    const loadData = async () => {
-      await fetchFacilities();
-    };
-    loadData();
-  }, []);
+      const loadData = async () => {
+        await fetchFacilities();
+      };
+      loadData();
+    }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError("");
+    setIsSubmitting(true);
+
+    const payload = new FormData();
+    payload.append("name", formData.name);
+    payload.append("type", formData.type);
+    payload.append("description", formData.description || "");
+
+    if (imageFile) {
+      payload.append("image", imageFile);
+    }
 
     try {
       if (editingId) {
-        await api.put(`/facilities/${editingId}`, formData);
+        payload.append("_method", "PUT");
+        payload.append("is_active", formData.is_active ? "1" : "0");
+        if (removeImage && !imageFile) {
+          payload.append("remove_image", "1");
+        }
+
+        await api.post(`/facilities/${editingId}`, payload, {
+          headers: { "Content-Type": "multipart/form-data" },
+        });
         setNotification({
           type: "success",
           text: "Fasilitas berhasil diperbarui!",
         });
       } else {
-        await api.post("/facilities", formData);
+        payload.append("is_active", "1");
+
+        await api.post("/facilities", payload, {
+          headers: { "Content-Type": "multipart/form-data" },
+        });
         setNotification({
           type: "success",
           text: "Fasilitas berhasil ditambahkan!",
         });
       }
+
+      revokeBlobUrl(imagePreview);
+      setImageFile(null);
+      setImagePreview(null);
+      setRemoveImage(false);
       setIsModalOpen(false);
       fetchFacilities();
     } catch (err) {
-      setError(
-        err.response?.data?.message || "Terjadi kesalahan saat menyimpan data",
-      );
+      setError(getErrorMessage(err, "Terjadi kesalahan saat menyimpan data"));
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -113,7 +221,7 @@ export default function Facilities() {
     } catch (err) {
       setNotification({
         type: "error",
-        text: err.response?.data?.message || "Gagal menghapus fasilitas",
+        text: getErrorMessage(err, "Gagal menghapus fasilitas"),
       });
       setDeleteTarget(null);
     } finally {
@@ -201,7 +309,6 @@ export default function Facilities() {
                   Ruang Kemahasiswaan, Olahraga & Kesenian
                 </option>
               </select>
-              {/* Custom Arrow untuk Select */}
               <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-400">
                 <svg
                   className="w-4 h-4"
@@ -223,7 +330,7 @@ export default function Facilities() {
               <motion.button
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
-                onClick={() => openAddModal(true)}
+                onClick={openAddModal}
                 className="w-full sm:w-auto bg-orange-500 hover:bg-orange-400 text-white font-bold py-2.5 px-5 rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-orange-500/30 transition-all whitespace-nowrap text-sm"
               >
                 <Plus size={18} /> Tambah Fasilitas
@@ -235,14 +342,18 @@ export default function Facilities() {
         {/* Tabel Data - Tema Terang */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full table-fixed min-w-[680px] text-left text-slate-600">
+            <table className="w-full table-fixed min-w-[700px] text-left text-slate-600">
               <thead className="bg-slate-50 text-slate-500 text-sm border-b border-slate-200">
                 <tr>
-                  <th className="w-[30%] px-6 py-4 font-bold">Nama Fasilitas</th>
-                  <th className="w-[38%] px-6 py-4 font-bold">Kategori Fasilitas</th>
-                  <th className="w-[16%] px-6 py-4 font-bold">Status</th>
+                  <th className="w-[34%] px-6 py-4 font-bold">Nama Fasilitas</th>
+                  <th className="w-[36%] px-6 py-4 font-bold">
+                    Kategori Fasilitas
+                  </th>
+                  <th className="w-[14%] px-6 py-4 font-bold">Status</th>
                   {canManage && (
-                    <th className="w-[16%] px-6 py-4 font-bold text-center">Tindakan</th>
+                    <th className="w-[16%] px-6 py-4 font-bold text-center">
+                      Tindakan
+                    </th>
                   )}
                 </tr>
               </thead>
@@ -274,8 +385,26 @@ export default function Facilities() {
                       transition={{ delay: index * 0.05 }}
                       className="hover:bg-slate-50/80 transition-colors group"
                     >
-                      <td className="px-6 py-4 font-bold text-[#1E293B]">
-                        {facility.name}
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          {facility.image_url ? (
+                            <img
+                              src={facility.image_url}
+                              alt={facility.name}
+                              className="w-14 aspect-video rounded-lg object-cover border border-slate-200 shrink-0 bg-slate-100"
+                            />
+                          ) : (
+                            <div
+                              title="Belum ada foto ruangan"
+                              className="w-14 aspect-video rounded-lg border border-dashed border-slate-200 bg-slate-50 flex items-center justify-center text-slate-300 shrink-0"
+                            >
+                              <ImageIcon size={15} />
+                            </div>
+                          )}
+                          <span className="font-bold text-[#1E293B] truncate">
+                            {facility.name}
+                          </span>
+                        </div>
                       </td>
                       <td className="px-6 py-4">
                         <span className="bg-slate-100 text-slate-600 py-1.5 px-3 rounded-full text-xs font-bold">
@@ -322,26 +451,32 @@ export default function Facilities() {
           </div>
         </div>
 
-        {/* MODAL TAMBAH FASILITAS - Tema Terang */}
+        {/* MODAL TAMBAH / EDIT FASILITAS */}
         <AnimatePresence>
           {isModalOpen && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+            <div
+              onClick={closeModal}
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm"
+            >
               <motion.div
                 initial={{ opacity: 0, scale: 0.95, y: 20 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95, y: 20 }}
-                className="bg-white w-full max-w-md rounded-2xl shadow-2xl p-6 relative overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl shadow-2xl p-6 relative"
               >
                 {/* Aksen garis atas Orange */}
                 <div className="absolute top-0 left-0 w-full h-1.5 bg-orange-500"></div>
 
-                <div className="flex justify-between items-center mb-6 mt-2">
+                <div className="flex justify-between items-center mb-5 mt-2">
                   <h2 className="text-xl font-extrabold text-[#1E293B]">
                     {editingId ? "Edit Fasilitas" : "Tambah Fasilitas"}
                   </h2>
                   <button
-                    onClick={() => setIsModalOpen(false)}
-                    className="text-slate-400 hover:text-slate-700 bg-slate-50 hover:bg-slate-100 p-1.5 rounded-lg transition-colors"
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={closeModal}
+                    className="text-slate-400 hover:text-slate-700 bg-slate-50 hover:bg-slate-100 p-1.5 rounded-lg transition-colors disabled:opacity-50"
                   >
                     <X size={20} />
                   </button>
@@ -353,11 +488,78 @@ export default function Facilities() {
                     animate={{ opacity: 1, x: 0 }}
                     className="bg-rose-50 text-rose-500 p-3 rounded-lg mb-5 text-sm flex gap-2 items-center border border-rose-100"
                   >
-                    <AlertCircle size={16} /> {error}
+                    <AlertCircle size={16} className="shrink-0" /> {error}
                   </motion.div>
                 )}
 
                 <form onSubmit={handleSubmit} className="space-y-4">
+                  {/* UNGGAH & PREVIEW FOTO RUANGAN (16:9 / 1280x720) */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-sm font-bold text-slate-700">
+                        Foto Ruangan (Opsional)
+                      </label>
+                      <span className="text-[11px] font-semibold text-slate-400">
+                        1280 × 720 px (16:9)
+                      </span>
+                    </div>
+
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleImageChange}
+                      className="hidden"
+                    />
+
+                    {imagePreview ? (
+                      <div className="space-y-2">
+                        <div className="relative aspect-video w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                          <img
+                            src={imagePreview}
+                            alt="Preview foto ruangan"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            disabled={isSubmitting}
+                            onClick={() => fileInputRef.current?.click()}
+                            className="text-xs font-bold text-orange-600 hover:text-orange-700 bg-orange-50 hover:bg-orange-100 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50"
+                          >
+                            Ganti Foto
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSubmitting}
+                            onClick={handleRemoveImage}
+                            className="text-xs font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50"
+                          >
+                            Hapus Foto
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="w-full aspect-video rounded-xl border-2 border-dashed border-slate-200 hover:border-orange-400 bg-slate-50 hover:bg-orange-50/40 transition-all flex flex-col items-center justify-center gap-1.5 p-4 text-center cursor-pointer group disabled:opacity-50"
+                      >
+                        <div className="w-10 h-10 rounded-full bg-white border border-slate-200 group-hover:border-orange-200 group-hover:text-orange-500 text-slate-400 flex items-center justify-center shadow-2xs transition-colors">
+                          <ImagePlus size={20} />
+                        </div>
+                        <p className="text-sm font-bold text-slate-700 group-hover:text-orange-600 transition-colors">
+                          Pilih foto ruangan
+                        </p>
+                        <p className="text-xs text-slate-400">
+                          JPG, PNG, atau WEBP • Maks. 2 MB
+                        </p>
+                      </button>
+                    )}
+                  </div>
+
                   <div>
                     <label className="block text-sm font-bold text-slate-700 mb-1">
                       Nama Fasilitas
@@ -414,7 +616,7 @@ export default function Facilities() {
                         })
                       }
                       className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl p-3 focus:ring-2 focus:ring-orange-500 focus:bg-white outline-none transition-all"
-                      placeholder="Kapasitas 30 orang..."
+                      placeholder="Lokasi Gedung A, Kapasitas 40 orang."
                       rows="2"
                     ></textarea>
                   </div>
@@ -461,8 +663,9 @@ export default function Facilities() {
                   <div className="pt-4 flex justify-end gap-3">
                     <button
                       type="button"
-                      onClick={() => setIsModalOpen(false)}
-                      className="px-5 py-2.5 text-slate-500 font-bold hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors"
+                      disabled={isSubmitting}
+                      onClick={closeModal}
+                      className="px-5 py-2.5 text-slate-500 font-bold hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors disabled:opacity-50"
                     >
                       Batal
                     </button>
@@ -470,9 +673,14 @@ export default function Facilities() {
                       whileHover={{ scale: 1.02 }}
                       whileTap={{ scale: 0.98 }}
                       type="submit"
-                      className="bg-orange-500 hover:bg-orange-400 text-white font-bold px-6 py-2.5 rounded-xl shadow-lg shadow-orange-500/30 transition-colors"
+                      disabled={isSubmitting}
+                      className="bg-orange-500 hover:bg-orange-400 disabled:bg-orange-300 text-white font-bold px-6 py-2.5 rounded-xl shadow-lg shadow-orange-500/30 transition-colors"
                     >
-                      {editingId ? "Simpan Perubahan" : "Simpan"}
+                      {isSubmitting
+                        ? "Menyimpan..."
+                        : editingId
+                          ? "Simpan Perubahan"
+                          : "Simpan"}
                     </motion.button>
                   </div>
                 </form>
@@ -480,6 +688,7 @@ export default function Facilities() {
             </div>
           )}
         </AnimatePresence>
+
         {/* MODAL KONFIRMASI HAPUS FASILITAS */}
         <AnimatePresence>
           {deleteTarget && (
@@ -494,7 +703,6 @@ export default function Facilities() {
                 onClick={(e) => e.stopPropagation()}
                 className="bg-white w-full max-w-md rounded-2xl shadow-2xl p-6 relative"
               >
-                {/* Header Modal */}
                 <div className="flex justify-between items-start gap-4 mb-2">
                   <h2 className="text-xl font-extrabold text-[#1E293B]">
                     Hapus fasilitas?
@@ -510,7 +718,6 @@ export default function Facilities() {
                   </button>
                 </div>
 
-                {/* Deskripsi Konfirmasi */}
                 <p className="text-sm text-slate-500 leading-relaxed mb-6">
                   Tindakan ini akan menghapus{" "}
                   <span className="font-semibold text-[#1E293B]">
@@ -521,7 +728,6 @@ export default function Facilities() {
                   Tindakan ini tidak dapat dibatalkan.
                 </p>
 
-                {/* Tombol Aksi */}
                 <div className="flex justify-end gap-3">
                   <button
                     type="button"
@@ -597,3 +803,4 @@ export default function Facilities() {
     </>
   );
 }
+

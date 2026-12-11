@@ -9,6 +9,10 @@ import {
   Users,
   FileText,
   X,
+  Search,
+  Tag,
+  Info,
+  ZoomIn,
 } from "lucide-react";
 
 function getErrorMessage(err, fallback) {
@@ -34,6 +38,9 @@ export default function Reservasi() {
   });
   const [message, setMessage] = useState({ type: "", text: "" });
   const [isLoading, setIsLoading] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState("");
+  const [roomSearch, setRoomSearch] = useState("");
+  const [previewImage, setPreviewImage] = useState(null);
 
   useEffect(() => {
     if (message.text) {
@@ -54,12 +61,39 @@ export default function Reservasi() {
     fetchFacilities();
   }, []);
 
+  const activeFacilities = facilities.filter((f) => Boolean(f.is_active));
+
+  const categories = [
+    ...new Set(activeFacilities.map((f) => f.type).filter(Boolean)),
+  ];
+
+  const filteredRooms = activeFacilities.filter((f) => {
+    const matchCategory = f.type === selectedCategory;
+    const keyword = roomSearch.trim().toLowerCase();
+    const matchKeyword =
+      !keyword ||
+      f.name?.toLowerCase().includes(keyword) ||
+      f.description?.toLowerCase().includes(keyword);
+    return matchCategory && matchKeyword;
+  });
+
+  const selectedFacility = activeFacilities.find(
+    (f) => String(f.id) === String(formData.facility_id),
+  );
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setMessage({ type: "", text: "" });
 
+    if (!formData.facility_id) {
+      setMessage({
+        type: "error",
+        text: "Silakan pilih kategori dan ruangan terlebih dahulu.",
+      });
+      return;
+    }
+
     if (formData.end_time <= formData.start_time) {
-      setIsLoading(false);
       setMessage({
         type: "error",
         text: "Jam selesai harus lebih akhir dari jam mulai.",
@@ -67,10 +101,7 @@ export default function Reservasi() {
       return;
     }
 
-    setIsLoading(true);
-
     if (parseInt(formData.participants, 10) < 10) {
-      setIsLoading(false);
       setMessage({
         type: "error",
         text: "Jumlah peserta minimal 10 orang.",
@@ -94,6 +125,8 @@ export default function Reservasi() {
         type: "success",
         text: "Reservasi berhasil diajukan! Silakan cek menu Riwayat untuk detail.",
       });
+      setSelectedCategory("");
+      setRoomSearch("");
       setFormData({
         facility_id: "",
         date: "",
@@ -119,163 +152,336 @@ export default function Reservasi() {
         animate={{ opacity: 1, y: 0 }}
         className="max-w-3xl"
       >
-        <div className="mb-6">
-          <h1 className="text-3xl font-extrabold text-[#1E293B] mb-2 tracking-tight">
+        <div className="mb-8">
+          <h1 className="text-3xl font-extrabold text-[#1E293B] mb-1.5 tracking-tight">
             Formulir Reservasi
           </h1>
-          <p className="text-slate-500">
+          <p className="text-slate-500 text-[15px]">
             Ajukan peminjaman ruangan atau fasilitas kampus.
           </p>
         </div>
 
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-          <form onSubmit={handleSubmit} className="space-y-5">
-            <div>
-              <label className="block text-sm font-bold text-slate-700 mb-1.5">
-                Pilih Fasilitas
-              </label>
-              <select
-                required
-                value={formData.facility_id}
-                onChange={(e) =>
-                  setFormData({ ...formData, facility_id: e.target.value })
-                }
-                className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl p-3 focus:ring-2 focus:ring-orange-500 focus:bg-white outline-none transition-all cursor-pointer font-medium"
+        <form onSubmit={handleSubmit} className="space-y-6">
+          <div>
+            <label
+              htmlFor="category-select"
+              className="block text-sm font-bold text-[#1E293B] mb-1.5"
+            >
+              Kategori Fasilitas
+            </label>
+            <p className="text-xs text-slate-500 mb-2.5">
+              Pilih kategori sesuai kebutuhan reservasi.
+            </p>
+            <select
+              id="category-select"
+              value={selectedCategory}
+              onChange={(e) => {
+                setSelectedCategory(e.target.value);
+                setRoomSearch("");
+                setFormData((prev) => ({ ...prev, facility_id: "" }));
+              }}
+              className="w-full bg-white text-slate-800 border border-slate-200 rounded-xl px-4 py-3 focus:ring-2 focus:ring-orange-500/30 focus:border-orange-400 outline-none transition-all cursor-pointer font-medium text-sm"
+            >
+              <option value="">-- Pilih Kategori Fasilitas --</option>
+              {categories.map((category) => (
+                <option key={category} value={category}>
+                  {category}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-bold text-[#1E293B] mb-1.5">
+              Pilih Ruangan
+            </label>
+            <p className="text-xs text-slate-500 mb-2.5">
+              Daftar ruangan akan menyesuaikan kategori yang dipilih.
+            </p>
+
+            {!selectedCategory ? (
+              <div className="bg-slate-50 border border-dashed border-slate-200 rounded-xl py-8 px-4 text-center text-sm text-slate-400 font-medium">
+                Pilih kategori fasilitas terlebih dahulu untuk melihat daftar
+                ruangan.
+              </div>
+            ) : (
+              <div className="bg-slate-50/80 border border-slate-200 rounded-2xl p-4 space-y-3">
+                <div className="relative flex items-center">
+                  <Search
+                    size={16}
+                    className="absolute left-3.5 text-slate-400 pointer-events-none"
+                  />
+                  <input
+                    type="text"
+                    value={roomSearch}
+                    onChange={(e) => setRoomSearch(e.target.value)}
+                    placeholder="Cari nama atau keterangan ruangan..."
+                    aria-label="Cari ruangan"
+                    className="w-full bg-white text-slate-800 placeholder:text-slate-400 text-sm font-medium border border-slate-200 rounded-xl py-2.5 pl-10 pr-9 focus:border-orange-400 focus:ring-2 focus:ring-orange-500/20 outline-none transition-all"
+                  />
+                  {roomSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setRoomSearch("")}
+                      aria-label="Hapus pencarian ruangan"
+                      className="absolute right-3 text-slate-400 hover:text-slate-600 text-sm font-bold leading-none"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-0.5">
+                  {filteredRooms.length} Ruangan Ditemukan
+                </p>
+
+                {filteredRooms.length === 0 ? (
+                  <p className="text-sm text-slate-400 text-center py-5 font-medium">
+                    Tidak ada ruangan yang cocok dengan kata kunci tersebut.
+                  </p>
+                ) : (
+                  <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
+                    {filteredRooms.map((room) => {
+                      const isSelected =
+                        String(formData.facility_id) === String(room.id);
+
+                      return (
+                        <button
+                          key={room.id}
+                          type="button"
+                          onClick={() =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              facility_id: room.id,
+                            }))
+                          }
+                          className={`w-full text-left px-4 py-3 rounded-xl border transition-all flex items-center justify-between gap-3 ${
+                            isSelected
+                              ? "bg-orange-50 border-orange-400 text-[#1E293B] shadow-sm"
+                              : "bg-white border-slate-200/90 hover:border-orange-300 hover:bg-orange-50/40 text-slate-700"
+                          }`}
+                        >
+                          <span className="font-semibold text-sm">
+                            {room.name}
+                          </span>
+
+                          <span
+                            className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                              isSelected
+                                ? "border-orange-500 bg-orange-500"
+                                : "border-slate-300 bg-white"
+                            }`}
+                          >
+                            {isSelected && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <AnimatePresence>
+            {selectedFacility && (
+              <motion.div
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.18 }}
+                className="p-4 rounded-2xl bg-orange-50/60 border border-orange-200/80"
               >
-                <option value="">-- Pilih Ruangan --</option>
-                {facilities
-                  .filter((f) => f.is_active)
-                  .map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name} ({f.type})
-                    </option>
-                  ))}
-              </select>
-            </div>
+                <div className="flex flex-col sm:flex-row gap-4 items-start">
+                  {selectedFacility.image_url && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewImage({
+                          url: selectedFacility.image_url,
+                          name: selectedFacility.name,
+                          type: selectedFacility.type,
+                        })
+                      }
+                      className="relative group w-full sm:w-60 aspect-video rounded-xl overflow-hidden border border-orange-200/80 bg-slate-100 shrink-0 cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-orange-500"
+                      title="Klik untuk memperbesar foto ruangan"
+                    >
+                      <img
+                        src={selectedFacility.image_url}
+                        alt={`Preview ${selectedFacility.name}`}
+                        onError={(e) => {
+                          e.currentTarget.parentElement.style.display = "none";
+                        }}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                      <span className="absolute bottom-2 right-2 bg-slate-900/75 text-white text-[11px] font-semibold px-2 py-1 rounded-lg flex items-center gap-1 backdrop-blur-xs">
+                        <ZoomIn size={12} /> Perbesar
+                      </span>
+                    </button>
+                  )}
 
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-bold text-slate-700 mb-1.5">
-                  Tanggal
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <CalendarDays size={18} className="text-slate-400" />
-                  </div>
-                  <input
-                    type="date"
-                    required
-                    value={formData.date}
-                    onChange={(e) =>
-                      setFormData({ ...formData, date: e.target.value })
-                    }
-                    className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl p-3 pl-10 focus:ring-2 focus:ring-orange-500 focus:bg-white outline-none transition-all font-medium"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-sm font-bold text-slate-700 mb-1.5">
-                  Jumlah Peserta
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <Users size={18} className="text-slate-400" />
-                  </div>
-                  <input
-                    type="number"
-                    min="5"
-                    required
-                    value={formData.participants}
-                    onChange={(e) =>
-                      setFormData({ ...formData, participants: e.target.value })
-                    }
-                    className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl p-3 pl-10 focus:ring-2 focus:ring-orange-500 focus:bg-white outline-none transition-all font-medium"
-                    placeholder="Cth: 20"
-                  />
-                </div>
-              </div>
-            </div>
+                  <div className="flex-1 min-w-0 w-full space-y-2.5">
+                    <div className="flex items-start justify-between gap-3 flex-wrap">
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-orange-600 mb-0.5">
+                          Informasi Ruangan Terpilih
+                        </p>
+                        <h3 className="font-extrabold text-[#1E293B] text-base">
+                          {selectedFacility.name}
+                        </h3>
+                      </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-bold text-slate-700 mb-1.5">
-                  Jam Mulai
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <Clock size={18} className="text-slate-400" />
-                  </div>
-                  <input
-                    type="time"
-                    required
-                    value={formData.start_time}
-                    onChange={(e) =>
-                      setFormData({ ...formData, start_time: e.target.value })
-                    }
-                    className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl p-3 pl-10 focus:ring-2 focus:ring-orange-500 focus:bg-white outline-none transition-all font-medium"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-sm font-bold text-slate-700 mb-1.5">
-                  Jam Selesai
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <Clock size={18} className="text-slate-400" />
-                  </div>
-                  <input
-                    type="time"
-                    required
-                    value={formData.end_time}
-                    onChange={(e) =>
-                      setFormData({ ...formData, end_time: e.target.value })
-                    }
-                    className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl p-3 pl-10 focus:ring-2 focus:ring-orange-500 focus:bg-white outline-none transition-all font-medium"
-                  />
-                </div>
-              </div>
-            </div>
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        Tersedia
+                      </span>
+                    </div>
 
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                      <Tag size={13} className="text-orange-500 shrink-0" />
+                      <span>{selectedFacility.type}</span>
+                    </div>
+
+                    <div className="pt-2 border-t border-orange-200/60 flex items-start gap-2 text-xs text-slate-600 leading-relaxed">
+                      <Info
+                        size={14}
+                        className="text-orange-500 shrink-0 mt-0.5"
+                      />
+                      <p>
+                        {selectedFacility.description?.trim()
+                          ? selectedFacility.description
+                          : "Tidak ada deskripsi atau catatan tambahan untuk fasilitas ini."}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-bold text-slate-700 mb-1.5">
-                Alasan Peminjaman
+                Tanggal
               </label>
               <div className="relative">
-                <div className="absolute top-3 left-3 pointer-events-none">
-                  <FileText size={18} className="text-slate-400" />
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                  <CalendarDays size={17} className="text-slate-400" />
                 </div>
-                <textarea
+                <input
+                  type="date"
                   required
-                  rows="3"
-                  value={formData.purpose}
+                  value={formData.date}
                   onChange={(e) =>
-                    setFormData({ ...formData, purpose: e.target.value })
+                    setFormData({ ...formData, date: e.target.value })
                   }
-                  className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl p-3 pl-10 focus:ring-2 focus:ring-orange-500 focus:bg-white outline-none transition-all font-medium"
-                  placeholder="Ketik keperluan peminjaman di sini..."
-                ></textarea>
+                  className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl py-3 pl-10 pr-3 focus:ring-2 focus:ring-orange-500/30 focus:border-orange-400 focus:bg-white outline-none transition-all font-medium text-sm"
+                />
               </div>
             </div>
+            <div>
+              <label className="block text-sm font-bold text-slate-700 mb-1.5">
+                Jumlah Peserta
+              </label>
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                  <Users size={17} className="text-slate-400" />
+                </div>
+                <input
+                  type="number"
+                  min="10"
+                  required
+                  value={formData.participants}
+                  onChange={(e) =>
+                    setFormData({ ...formData, participants: e.target.value })
+                  }
+                  className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl py-3 pl-10 pr-3 focus:ring-2 focus:ring-orange-500/30 focus:border-orange-400 focus:bg-white outline-none transition-all font-medium text-sm"
+                  placeholder="Cth: 20"
+                />
+              </div>
+            </div>
+          </div>
 
-            <motion.button
-              whileHover={{ scale: 1.01 }}
-              whileTap={{ scale: 0.98 }}
-              type="submit"
-              disabled={isLoading}
-              className="w-full bg-orange-500 hover:bg-orange-400 disabled:bg-orange-300 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-orange-500/30 transition-colors flex justify-center items-center"
-            >
-              {isLoading ? (
-                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-              ) : (
-                "Ajukan Peminjaman"
-              )}
-            </motion.button>
-          </form>
-        </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-bold text-slate-700 mb-1.5">
+                Jam Mulai
+              </label>
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                  <Clock size={17} className="text-slate-400" />
+                </div>
+                <input
+                  type="time"
+                  required
+                  value={formData.start_time}
+                  onChange={(e) =>
+                    setFormData({ ...formData, start_time: e.target.value })
+                  }
+                  className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl py-3 pl-10 pr-3 focus:ring-2 focus:ring-orange-500/30 focus:border-orange-400 focus:bg-white outline-none transition-all font-medium text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-sm font-bold text-slate-700 mb-1.5">
+                Jam Selesai
+              </label>
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                  <Clock size={17} className="text-slate-400" />
+                </div>
+                <input
+                  type="time"
+                  required
+                  value={formData.end_time}
+                  onChange={(e) =>
+                    setFormData({ ...formData, end_time: e.target.value })
+                  }
+                  className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl py-3 pl-10 pr-3 focus:ring-2 focus:ring-orange-500/30 focus:border-orange-400 focus:bg-white outline-none transition-all font-medium text-sm"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1.5">
+              Alasan Peminjaman
+            </label>
+            <div className="relative">
+              <div className="absolute top-3.5 left-3.5 pointer-events-none">
+                <FileText size={17} className="text-slate-400" />
+              </div>
+              <textarea
+                required
+                rows="3"
+                value={formData.purpose}
+                onChange={(e) =>
+                  setFormData({ ...formData, purpose: e.target.value })
+                }
+                className="w-full bg-slate-50 text-slate-800 border border-slate-200 rounded-xl py-3 pl-10 pr-3 focus:ring-2 focus:ring-orange-500/30 focus:border-orange-400 focus:bg-white outline-none transition-all font-medium text-sm resize-none"
+                placeholder="Ketik keperluan peminjaman di sini..."
+              ></textarea>
+            </div>
+          </div>
+
+          <motion.button
+            whileHover={{ scale: 1.01 }}
+            whileTap={{ scale: 0.98 }}
+            type="submit"
+            disabled={isLoading}
+            className="w-full bg-orange-500 hover:bg-orange-400 disabled:bg-orange-300 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-orange-500/25 transition-colors flex justify-center items-center text-[15px]"
+          >
+            {isLoading ? (
+              <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+            ) : (
+              "Ajukan Peminjaman"
+            )}
+          </motion.button>
+        </form>
       </motion.div>
 
-      {/* NOTIFIKASI FLOATING KANAN BAWAH */}
+      {/* NOTIFIKASI */}
       <AnimatePresence>
         {message.text && (
           <motion.div
@@ -315,6 +521,51 @@ export default function Reservasi() {
               <X size={18} />
             </button>
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL ZOOM-IN PREVIEW FASILITAS */}
+      <AnimatePresence>
+        {previewImage && (
+          <div
+            onClick={() => setPreviewImage(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/75 backdrop-blur-xs"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              transition={{ duration: 0.18 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white w-full max-w-3xl rounded-2xl overflow-hidden shadow-2xl border border-slate-200"
+            >
+              <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
+                <div>
+                  <h3 className="font-extrabold text-[#1E293B] text-base">
+                    {previewImage.name}
+                  </h3>
+                  <p className="text-xs text-slate-500 font-medium">
+                    {previewImage.type}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewImage(null)}
+                  className="text-slate-400 hover:text-slate-700 bg-slate-100 hover:bg-slate-200 p-1.5 rounded-lg transition-colors"
+                  aria-label="Tutup preview foto"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="bg-slate-950 aspect-video w-full">
+                <img
+                  src={previewImage.url}
+                  alt={previewImage.name}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+            </motion.div>
+          </div>
         )}
       </AnimatePresence>
     </>

@@ -7,6 +7,7 @@ use App\Models\Facility;
 use App\Models\Booking;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class FacilityController extends Controller
 {
@@ -16,8 +17,22 @@ class FacilityController extends Controller
             'name' => 'required|string|max:255',
             'type' => 'required|string|max:255',
             'description' => 'nullable|string',
+            'image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
             'is_active' => 'boolean',
+            'remove_image' => 'nullable|boolean',
         ];
+    }
+
+    private function normalizeBooleans(Request $request): void
+    {
+        foreach (['is_active', 'remove_image'] as $field) {
+            if ($request->has($field) && is_string($request->input($field))) {
+                $parsed = filter_var($request->input($field), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+                if ($parsed !== null) {
+                    $request->merge([$field => $parsed]);
+                }
+            }
+        }
     }
 
     public function index()
@@ -28,7 +43,13 @@ class FacilityController extends Controller
 
     public function store(Request $request)
     {
+        $this->normalizeBooleans($request);
         $validated = $request->validate($this->rules());
+        unset($validated['remove_image']);
+
+        if ($request->hasFile('image')) {
+            $validated['image'] = $request->file('image')->store('facilities', 'public');
+        }
 
         $facility = Facility::create($validated);
 
@@ -42,7 +63,22 @@ class FacilityController extends Controller
     {
         $facility = Facility::findOrFail($id);
 
+        $this->normalizeBooleans($request);
         $validated = $request->validate($this->rules());
+        $removeImage = ! empty($validated['remove_image']);
+        unset($validated['remove_image']);
+
+        if ($request->hasFile('image')) {
+            if ($facility->image && Storage::disk('public')->exists($facility->image)) {
+                Storage::disk('public')->delete($facility->image);
+            }
+            $validated['image'] = $request->file('image')->store('facilities', 'public');
+        } elseif ($removeImage) {
+            if ($facility->image && Storage::disk('public')->exists($facility->image)) {
+                Storage::disk('public')->delete($facility->image);
+            }
+            $validated['image'] = null;
+        }
 
         $facility->update($validated);
 
@@ -62,6 +98,8 @@ class FacilityController extends Controller
             ], 409);
         }
 
+        $imagePath = $facility->image;
+
         try {
             $facility->delete();
         } catch (QueryException $e) {
@@ -71,6 +109,10 @@ class FacilityController extends Controller
                 ], 409);
             }
             throw $e;
+        }
+
+        if ($imagePath && Storage::disk('public')->exists($imagePath)) {
+            Storage::disk('public')->delete($imagePath);
         }
 
         return response()->json(['message' => 'Fasilitas berhasil dihapus']);
