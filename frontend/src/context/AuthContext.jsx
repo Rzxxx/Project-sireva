@@ -1,47 +1,75 @@
-import { useState, useEffect } from 'react';
-import api from '../lib/axios';
-import { AuthContext } from './context';
+import { useState, useEffect, useCallback } from "react";
+import api from "../lib/axios";
+import { AuthContext } from "./context";
+import {
+  getToken,
+  getUser,
+  saveSession,
+  updateStoredUser,
+  clearSession,
+  AUTH_EXPIRED_EVENT,
+} from "../lib/authStorage";
 
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [user, setUserState] = useState(() => {
+    const savedUser = getUser();
+    return getToken() && savedUser ? savedUser : null;
+  });
+
+  const [isLoading] = useState(false);
 
   useEffect(() => {
-    const checkAuth = () => {
-      const token = localStorage.getItem('token');
-      const savedUser = localStorage.getItem('user');
-      
-      if (token && savedUser) {
-        setUser(JSON.parse(savedUser));
-      }
-      setIsLoading(false);
-    };
-    checkAuth();
+    const handleExpired = () => setUserState(null);
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleExpired);
   }, []);
 
-  const login = async (email, password) => {
+  const setUser = useCallback((next) => {
+    setUserState(next);
+    if (next) updateStoredUser(next);
+  }, []);
+
+  const login = async (email, password, remember = false) => {
     try {
-      const response = await api.post('/login', { email, password });
-      
-      localStorage.setItem('token', response.data.access_token);
-      localStorage.setItem('user', JSON.stringify(response.data.user));
-      
-      setUser(response.data.user);
+      const { data } = await api.post("/login", { email, password, remember });
+      saveSession(data.access_token, data.user, remember);
+      setUserState(data.user);
       return { success: true };
     } catch (error) {
-      return { success: false, message: error.response?.data?.message || 'Login gagal' };
+      if (!error.response) {
+        return {
+          success: false,
+          message: "Tidak dapat terhubung ke server. Coba lagi.",
+        };
+      }
+      if (error.response.status === 429) {
+        return {
+          success: false,
+          message: "Terlalu banyak percobaan. Coba lagi dalam beberapa menit.",
+        };
+      }
+      if (error.response.status >= 500) {
+        return {
+          success: false,
+          message:
+            "Terjadi gangguan pada server. Silakan coba beberapa saat lagi.",
+        };
+      }
+      return {
+        success: false,
+        message: error.response.data?.message || "Login gagal",
+      };
     }
   };
 
   const logout = async () => {
     try {
-      await api.post('/logout');
+      await api.post("/logout");
     } catch {
       console.log("Token sudah tidak valid di server, tetap lanjut logout.");
     } finally {
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
-      setUser(null);
+      clearSession();
+      setUserState(null);
     }
   };
 
